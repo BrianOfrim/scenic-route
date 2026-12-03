@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import { createOverpassClient } from "./overpass";
+import { createOverpassClient, queryOverpass } from "./overpass";
 import { geographyTiming, newGeographyTiming } from "./geographyTiming";
 
 function cacheDir(t: TestContext) {
@@ -15,12 +15,14 @@ function cacheDir(t: TestContext) {
 }
 
 function defaultEndpoints(t: TestContext) {
-  const previous = process.env.OVERPASS_URL;
-  delete process.env.OVERPASS_URL;
-  t.after(() => {
-    if (previous === undefined) delete process.env.OVERPASS_URL;
-    else process.env.OVERPASS_URL = previous;
-  });
+  for (const name of ["OVERPASS_URL", "NEXTGIS_OVERPASS_API_KEY"]) {
+    const previous = process.env[name];
+    delete process.env[name];
+    t.after(() => {
+      if (previous === undefined) delete process.env[name];
+      else process.env[name] = previous;
+    });
+  }
 }
 
 test("repeated endpoint failures trigger cooldown, skip delays, and recover after expiry", async t => {
@@ -66,6 +68,24 @@ test("repeated endpoint failures trigger cooldown, skip delays, and recover afte
   });
 });
 
+test("an allowlist denial falls back immediately and cools the denied endpoint", async t => {
+  defaultEndpoints(t);
+  const hosts: string[] = [];
+  const client = createOverpassClient({ cacheDir: cacheDir(t), fetch: async url => {
+    const host = new URL(String(url)).hostname;
+    hosts.push(host);
+    if (host === "overpass.openstreetmap.fr") return new Response("allowlist required", { status: 403 });
+    return Response.json({ elements: [] });
+  } });
+  await client("first");
+  await client("second");
+  assert.deepEqual(hosts, ["overpass.openstreetmap.fr", "overpass-api.de", "overpass-api.de"]);
+
+  process.env.OVERPASS_URL = "https://overpass.openstreetmap.fr/api/interpreter";
+  await assert.rejects(client("explicit override"), /HTTP 403/);
+  assert.deepEqual(hosts.slice(3), ["overpass.openstreetmap.fr"]);
+});
+
 test("when all endpoints cool down only the earliest recovery endpoint is probed", async t => {
   defaultEndpoints(t);
   const hosts: string[] = [];
@@ -76,9 +96,9 @@ test("when all endpoints cool down only the earliest recovery endpoint is probed
       clock++;
       throw new TypeError("fetch failed");
     } });
-  await assert.rejects(client("first"), /fetch failed/);
-  await assert.rejects(client("second"), /fetch failed/);
-  await assert.rejects(client("third"), /fetch failed/);
+  await assert.rejects(client("first"), /Overpass connection failed/);
+  await assert.rejects(client("second"), /Overpass connection failed/);
+  await assert.rejects(client("third"), /Overpass connection failed/);
   assert.deepEqual(hosts, ["overpass.openstreetmap.fr", "overpass-api.de",
     "overpass.openstreetmap.fr", "overpass-api.de", "overpass.openstreetmap.fr"]);
 });
@@ -92,7 +112,11 @@ test("bad queries and response limits do not cool endpoints; timeouts can fall b
     const query = new URLSearchParams(String(init?.body)).get("data");
     if (query?.startsWith("bad")) return new Response("invalid query", { status: 400 });
     if (query?.startsWith("remark")) return Response.json({ elements: [], remark: "runtime error: Query timed out" });
-    if (query?.startsWith("limit")) throw new Error("Overpass response exceeded byte limit");
+    if (query?.startsWith("limit")) {
+      return new Response(new ReadableStream({
+        start(controller) { controller.enqueue(new Uint8Array(65 * 1024 * 1024)); controller.close(); },
+      }));
+    }
     if (query === "timeout" && host === "overpass.openstreetmap.fr") throw new DOMException("request timed out", "TimeoutError");
     return Response.json({ elements: [] });
   } });
@@ -116,7 +140,7 @@ test("a configured single endpoint is still attempted during cooldown and logs o
     throw new TypeError("fetch failed");
   } });
   await geographyTiming.run(newGeographyTiming(), async () => {
-    for (const query of ["first", "second", "third"]) await assert.rejects(client(query), /fetch failed/);
+    for (const query of ["first", "second", "third"]) await assert.rejects(client(query), /Overpass connection failed/);
   });
   assert.equal(calls, 3);
   const attempts = events.filter(event => event.event === "overpass-attempt");
@@ -238,6 +262,32 @@ test("France is preferred, Germany is the fallback, and OVERPASS_URL overrides b
   assert.deepEqual(urls, ["https://example.test/api/interpreter"]);
 });
 
+test("NextGIS is primary with a key, falls back on provider failures, and respects the URL override", async t => {
+  defaultEndpoints(t);
+  process.env.NEXTGIS_OVERPASS_API_KEY = "example/key?";
+  const nextgis = "https://overpass.nextgis.com/example%2Fkey%3F/api/interpreter";
+  const germany = "https://overpass-api.de/api/interpreter";
+  const urls: string[] = [];
+  let nextgisFailure: number | undefined;
+  const client = createOverpassClient({ cacheDir: cacheDir(t), fetch: async url => {
+    urls.push(String(url));
+    if (String(url) === nextgis && nextgisFailure) return new Response(null, { status: nextgisFailure });
+    return Response.json({ elements: [] });
+  } });
+  await client("primary");
+  assert.deepEqual(urls.splice(0), [nextgis]);
+  for (const status of [429, 401]) {
+    nextgisFailure = status;
+    await client(`failed-${status}`);
+    assert.deepEqual(urls.splice(0), [nextgis, germany]);
+  }
+  await client("cooldown");
+  assert.deepEqual(urls.splice(0), [germany]);
+  process.env.OVERPASS_URL = "https://example.test/api/interpreter";
+  await client("override");
+  assert.deepEqual(urls, [process.env.OVERPASS_URL]);
+});
+
 test("a successful empty result stops endpoint fallback and survives a fresh client", async (t) => {
   const dir = cacheDir(t);
   let calls = 0;
@@ -289,6 +339,31 @@ test("partial, malformed and failed responses are never cached and failures can 
   const dir = cacheDir(t);
   const client = createOverpassClient({ cacheDir: dir, fetch: async () => new Response("invalid query", { status: 400 }) });
   await assert.rejects(client("bad"), /HTTP 400/);
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test("geography warnings exclude credentials echoed by the provider", async t => {
+  defaultEndpoints(t);
+  const key = "test-overpass-key";
+  const endpoint = `https://overpass.example/${key}/api/interpreter`;
+  process.env.OVERPASS_URL = endpoint;
+  const providerDetail = `Request failed at ${endpoint}`;
+  const dir = cacheDir(t);
+  const cases = [
+    { fetch: async () => new Response(providerDetail, { status: 403 }), message: "Overpass HTTP 403" },
+    { fetch: async () => Response.json({ remark: providerDetail }), message: "Overpass remark: provider could not complete the query" },
+    { fetch: async () => new Response(providerDetail), message: "Invalid Overpass response: expected JSON" },
+    { fetch: async () => { throw new TypeError(providerDetail); }, message: "Overpass connection failed" },
+    { fetch: async () => new Response(new ReadableStream({
+      start(controller) { controller.error(new Error(providerDetail)); },
+    })), message: "Overpass response could not be read" },
+  ];
+  for (const item of cases) {
+    const warnings: string[] = [];
+    const client = createOverpassClient({ cacheDir: dir, fetch: item.fetch });
+    await queryOverpass("node({{bbox}});out;", [-97.15, 49.88, -97.14, 49.89], warnings, "geography", client);
+    assert.deepEqual(warnings, [`Overpass geography failed: ${item.message}`]);
+  }
   assert.deepEqual(fs.readdirSync(dir), []);
 });
 

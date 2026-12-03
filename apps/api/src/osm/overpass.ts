@@ -12,9 +12,10 @@ import { OSM_CACHE_DIR } from "../paths";
 import { geographyTiming, logGeographyTiming } from "./geographyTiming";
 import { logger } from "../logger";
 
+const PUBLIC_FALLBACK = "https://overpass-api.de/api/interpreter";
 const DEFAULT_ENDPOINTS = [
   "https://overpass.openstreetmap.fr/api/interpreter",
-  "https://overpass-api.de/api/interpreter",
+  PUBLIC_FALLBACK,
 ];
 const USER_AGENT = "scenic-route/overpass (https://github.com/scenic-route)";
 const RETRYABLE = new Set([429, 502, 503, 504]);
@@ -376,7 +377,9 @@ export function createOverpassClient(options: { cacheDir?: string; fetch?: typeo
 
   async function postOnce(query: string, metrics: TransportTiming): Promise<OverpassPayload> {
     const configured = process.env.OVERPASS_URL?.trim();
-    const endpoints = configured ? [configured] : DEFAULT_ENDPOINTS;
+    const nextgisKey = process.env.NEXTGIS_OVERPASS_API_KEY?.trim();
+    const nextgis = nextgisKey && `https://overpass.nextgis.com/${encodeURIComponent(nextgisKey)}/api/interpreter`;
+    const endpoints = configured ? [configured] : nextgis ? [nextgis, PUBLIC_FALLBACK] : DEFAULT_ENDPOINTS;
     const available = configured ? endpoints : endpoints.filter(endpoint => endpointHealth(endpoint).cooldownUntil <= now());
     // If every endpoint is cooling down, probe only the one due to recover first.
     // Keep an explicit override usable, even when its sole endpoint is unhealthy.
@@ -395,6 +398,8 @@ export function createOverpassClient(options: { cacheDir?: string; fetch?: typeo
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error));
         const status = (lastError as Error & { status?: number }).status;
+        // The keyed provider's authentication and rate limits are endpoint-specific.
+        if (status === 403 || (!configured && endpoint === nextgis && (status === 401 || status === 429))) continue;
         if (status && status >= 400 && status < 500) throw lastError;
         if (lastError.message.includes("exceeded") || lastError.message.startsWith("Overpass remark:")) throw lastError;
       }
@@ -422,7 +427,7 @@ export function createOverpassClient(options: { cacheDir?: string; fetch?: typeo
         errorType = error instanceof Error ? error.name : "unknown";
         // Query errors, response-size limits and Overpass remarks are not proof
         // that an endpoint is unhealthy. Count rate limits and transport faults.
-        healthFailure = status === 429 || (status !== undefined && status >= 500)
+        healthFailure = status === 401 || status === 403 || status === 429 || (status !== undefined && status >= 500)
           || errorType === "TimeoutError" || errorType === "TypeError";
         throw error;
       } finally {
@@ -439,7 +444,7 @@ export function createOverpassClient(options: { cacheDir?: string; fetch?: typeo
           state.failures++;
           if (healthFailure) {
             state.consecutiveFailures++;
-            if (state.consecutiveFailures >= ENDPOINT_FAILURE_THRESHOLD) state.cooldownUntil = now() + ENDPOINT_COOLDOWN_MS;
+            if (status === 401 || status === 403 || state.consecutiveFailures >= ENDPOINT_FAILURE_THRESHOLD) state.cooldownUntil = now() + ENDPOINT_COOLDOWN_MS;
           } else {
             state.consecutiveFailures = 0;
           }
@@ -468,10 +473,16 @@ export function createOverpassClient(options: { cacheDir?: string; fetch?: typeo
       },
       body: new URLSearchParams({ data: query }),
       signal: AbortSignal.timeout(Math.min(REQUEST_TIMEOUT_MS, declaredTimeout * 1000 + 5000)),
+    }).catch((error: unknown) => {
+      // Fetch errors can include a URL whose path or query contains credentials.
+      if (error instanceof Error && error.name === "TimeoutError") {
+        throw new DOMException("Overpass request timed out", "TimeoutError");
+      }
+      throw new TypeError("Overpass connection failed");
     });
     if (!response.ok) {
-      const detail = (await response.text()).slice(0, 180);
-      const err = new Error(`Overpass HTTP ${response.status}${detail ? `: ${detail}` : ""}`) as Error & {
+      await response.body?.cancel().catch(() => {});
+      const err = new Error(`Overpass HTTP ${response.status}`) as Error & {
         status: number; retryAfterMs?: number;
       };
       err.status = response.status;
@@ -480,9 +491,14 @@ export function createOverpassClient(options: { cacheDir?: string; fetch?: typeo
       throw err;
     }
     const raw = await readCapped(response);
-    const payload = JSON.parse(raw) as OverpassPayload;
+    let payload: OverpassPayload;
+    try {
+      payload = JSON.parse(raw) as OverpassPayload;
+    } catch {
+      throw new Error("Invalid Overpass response: expected JSON");
+    }
     if (typeof payload?.remark === "string" && payload.remark) {
-      throw new Error(`Overpass remark: ${payload.remark}`);
+      throw new Error("Overpass remark: provider could not complete the query");
     }
     if (!payload || !Array.isArray(payload.elements)) throw new Error("Invalid Overpass response: missing elements array");
     timing("network", { ms: performance.now() - started, bytes: Buffer.byteLength(raw), elements: payload.elements.length });
@@ -534,17 +550,19 @@ export function createOverpassClient(options: { cacheDir?: string; fetch?: typeo
 const postOverpass = createOverpassClient();
 
 async function readCapped(response: Response): Promise<string> {
-  if (!response.body) return await response.text();
+  if (!response.body) return "";
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
   while (true) {
-    const { value, done } = await reader.read();
+    const { value, done } = await reader.read().catch(() => {
+      throw new TypeError("Overpass response could not be read");
+    });
     if (done) break;
     if (!value) continue;
     total += value.byteLength;
     if (total > MAX_RESPONSE_BYTES) {
-      await reader.cancel();
+      await reader.cancel().catch(() => {});
       throw new Error(`Overpass response exceeded ${MAX_RESPONSE_BYTES} bytes`);
     }
     chunks.push(value);

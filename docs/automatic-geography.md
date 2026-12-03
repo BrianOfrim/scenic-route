@@ -41,9 +41,12 @@ excluding queueing), consecutive health failures, and remaining cooldown time.
 These statistics include all OSM traffic through the default client and reset
 when the API process restarts. Raw endpoint URLs and credentials are not logged.
 
-The default order is `overpass.openstreetmap.fr`, then
-`overpass-api.de`. Two consecutive rate-limit, HTTP 5xx, transport, or
-request-timeout failures put an endpoint on cooldown for 60 seconds. During that
+With `NEXTGIS_OVERPASS_API_KEY` set on the server, the order is
+`overpass.nextgis.com`, then `overpass-api.de`. Without the key, the order is
+`overpass.openstreetmap.fr`, then `overpass-api.de`. Two consecutive rate-limit, HTTP 5xx, transport, or
+request-timeout failures put an endpoint on cooldown for 60 seconds. An HTTP 403
+starts that cooldown immediately and tries the next eligible endpoint. NextGIS
+also falls back on HTTP 401 and 429. An HTTP 401 starts cooldown immediately. During that
 time it is skipped when another endpoint is available; skips emit
 `overpass-endpoint-skip`. After expiry it becomes eligible again, and success
 clears its failure streak. Query errors, Overpass remarks, and response-size
@@ -69,9 +72,9 @@ uses the bundled `scenic-ne-2` Natural Earth provider. A frame requiring more th
 32 query tiles also uses the generalized provider. Budget exhaustion or source
 failures produce an explicit fallback warning.
 
-Overpass requests try `https://overpass.openstreetmap.fr/api/interpreter` first,
-with `https://overpass-api.de/api/interpreter` as the fallback. Setting
-`OVERPASS_URL` overrides both defaults and uses only the configured endpoint.
+Set `NEXTGIS_OVERPASS_API_KEY` as a server-side secret to use NextGIS first,
+with `overpass-api.de` as the fallback. Setting `OVERPASS_URL` overrides the
+provider list and uses only the configured endpoint.
 
 Geometry is clipped to the aspect-fitted frame, then filtered by visible polygon
 area. Ordinary areas need 12 pixels² locally or 24 pixels² at other scales. Areas
