@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { createOverpassClient, queryOverpass } from "./overpass";
+import { loadGeography } from "./geography";
 import { geographyTiming, newGeographyTiming } from "./geographyTiming";
 
 function cacheDir(t: TestContext) {
@@ -14,125 +15,17 @@ function cacheDir(t: TestContext) {
   return dir;
 }
 
-function clearEndpointOverrides(t: TestContext) {
-  for (const name of ["OVERPASS_URL", "NEXTGIS_OVERPASS_API_KEY"]) {
-    const previous = process.env[name];
-    delete process.env[name];
-    t.after(() => {
-      if (previous === undefined) delete process.env[name];
-      else process.env[name] = previous;
-    });
-  }
+function clearEndpointOverride(t: TestContext) {
+  const previous = process.env.OVERPASS_URL;
+  delete process.env.OVERPASS_URL;
+  t.after(() => {
+    if (previous === undefined) delete process.env.OVERPASS_URL;
+    else process.env.OVERPASS_URL = previous;
+  });
 }
 
-test("repeated endpoint failures trigger cooldown, skip delays, and recover after expiry", async t => {
-  clearEndpointOverrides(t);
-  process.env.NEXTGIS_OVERPASS_API_KEY = "test-key";
-  const events: Record<string, any>[] = [];
-  t.mock.method(logger, "debug", (scope: string, fields: Record<string, unknown>) => {
-    if (scope === "geography.timing") events.push(fields);
-  });
-  let clock = 1000;
-  let primaryHealthy = false;
-  const hosts: string[] = [];
-  const primary = "overpass.nextgis.com", secondary = "overpass-api.de";
-  const client = createOverpassClient({ cacheDir: cacheDir(t), now: () => clock,
-    fetch: async url => {
-      const host = new URL(String(url)).hostname;
-      hosts.push(host);
-      if (host === primary && !primaryHealthy) return new Response("gateway timeout", { status: 504 });
-      return Response.json({ elements: [] });
-    } });
-  await geographyTiming.run(newGeographyTiming(), async () => {
-    await client("first");
-    await client("second");
-    await client("third");
-    assert.deepEqual(hosts, [primary, secondary, primary, secondary, secondary]);
-    const cooled = events.find(event => event.event === "overpass-endpoint-health" && event.endpoint === primary && event.cooldownMs > 0)!;
-    assert.equal(cooled.failures, 2);
-    assert.equal(cooled.failureRate, 1);
-    assert.equal(cooled.averageSuccessMs, null);
-    assert.equal(cooled.cooldownMs, 60_000);
-    assert.ok(events.some(event => event.event === "overpass-endpoint-skip" && event.endpoint === primary));
-    const healthy = events.filter(event => event.event === "overpass-endpoint-health" && event.endpoint === secondary).at(-1)!;
-    assert.equal(healthy.successes, 3);
-    assert.equal(healthy.failureRate, 0);
-    assert.ok(healthy.averageSuccessMs >= 0);
-    clock += 60_000;
-    primaryHealthy = true;
-    await client("recovered");
-    assert.equal(hosts.at(-1), primary);
-    const recovered = events.filter(event => event.event === "overpass-endpoint-health" && event.endpoint === primary).at(-1)!;
-    assert.equal(recovered.cooldownMs, 0);
-    assert.equal(recovered.consecutiveFailures, 0);
-    assert.equal(recovered.failureRate, 2 / 3);
-  });
-});
-
-test("an allowlist denial falls back immediately and cools the denied endpoint", async t => {
-  clearEndpointOverrides(t);
-  process.env.NEXTGIS_OVERPASS_API_KEY = "test-key";
-  const hosts: string[] = [];
-  const client = createOverpassClient({ cacheDir: cacheDir(t), fetch: async url => {
-    const host = new URL(String(url)).hostname;
-    hosts.push(host);
-    if (host === "overpass.nextgis.com") return new Response("allowlist required", { status: 403 });
-    return Response.json({ elements: [] });
-  } });
-  await client("first");
-  await client("second");
-  assert.deepEqual(hosts, ["overpass.nextgis.com", "overpass-api.de", "overpass-api.de"]);
-
-  process.env.OVERPASS_URL = "https://overpass.nextgis.com/test-key/api/interpreter";
-  await assert.rejects(client("explicit override"), /HTTP 403/);
-  assert.deepEqual(hosts.slice(3), ["overpass.nextgis.com"]);
-});
-
-test("when all endpoints cool down only the earliest recovery endpoint is probed", async t => {
-  clearEndpointOverrides(t);
-  process.env.NEXTGIS_OVERPASS_API_KEY = "test-key";
-  const hosts: string[] = [];
-  let clock = 1000;
-  const client = createOverpassClient({ cacheDir: cacheDir(t), now: () => clock,
-    fetch: async url => {
-      hosts.push(new URL(String(url)).hostname);
-      clock++;
-      throw new TypeError("fetch failed");
-    } });
-  await assert.rejects(client("first"), /Overpass connection failed/);
-  await assert.rejects(client("second"), /Overpass connection failed/);
-  await assert.rejects(client("third"), /Overpass connection failed/);
-  assert.deepEqual(hosts, ["overpass.nextgis.com", "overpass-api.de",
-    "overpass.nextgis.com", "overpass-api.de", "overpass.nextgis.com"]);
-});
-
-test("bad queries and response limits do not cool endpoints; timeouts can fall back", async t => {
-  clearEndpointOverrides(t);
-  process.env.NEXTGIS_OVERPASS_API_KEY = "test-key";
-  const hosts: string[] = [];
-  const client = createOverpassClient({ cacheDir: cacheDir(t), fetch: async (url, init) => {
-    const host = new URL(String(url)).hostname;
-    hosts.push(host);
-    const query = new URLSearchParams(String(init?.body)).get("data");
-    if (query?.startsWith("bad")) return new Response("invalid query", { status: 400 });
-    if (query?.startsWith("remark")) return Response.json({ elements: [], remark: "runtime error: Query timed out" });
-    if (query?.startsWith("limit")) {
-      return new Response(new ReadableStream({
-        start(controller) { controller.enqueue(new Uint8Array(65 * 1024 * 1024)); controller.close(); },
-      }));
-    }
-    if (query === "timeout" && host === "overpass.nextgis.com") throw new DOMException("request timed out", "TimeoutError");
-    return Response.json({ elements: [] });
-  } });
-  for (const query of ["bad1", "bad2", "remark1", "remark2", "limit1", "limit2"]) await assert.rejects(client(query));
-  await client("good");
-  assert.ok(hosts.every(host => host === "overpass.nextgis.com"));
-  await client("timeout");
-  assert.deepEqual(hosts.slice(-2), ["overpass.nextgis.com", "overpass-api.de"]);
-});
-
-test("a configured single endpoint is still attempted during cooldown and logs only hostname", async t => {
-  clearEndpointOverrides(t);
+test("the configured endpoint is the only one attempted and logs only hostname", async t => {
+  clearEndpointOverride(t);
   process.env.OVERPASS_URL = "https://user:secret@custom.example/api/interpreter?token=private";
   const events: Record<string, any>[] = [];
   t.mock.method(logger, "debug", (scope: string, fields: Record<string, unknown>) => {
@@ -215,30 +108,28 @@ test("geography timing measures queue waits and records shared in-flight queries
 });
 
 test("geography miss timing includes retry backoff and failed endpoint attempts", async (t) => {
-  clearEndpointOverrides(t);
-  process.env.NEXTGIS_OVERPASS_API_KEY = "test-key";
+  clearEndpointOverride(t);
   const events: Record<string, any>[] = [];
   t.mock.method(logger, "debug", (scope: string, fields: Record<string, unknown>) => {
     if (scope === "geography.timing") events.push(fields);
   });
-  // Fail both configured providers once so the miss must include a retry delay.
   let calls = 0;
   const client = createOverpassClient({ cacheDir: cacheDir(t), fetch: async () => {
     calls++;
-    return calls <= 2 ? new Response("unavailable", { status: 503 }) : Response.json({ elements: [] });
+    return calls === 1 ? new Response("unavailable", { status: 503 }) : Response.json({ elements: [] });
   } });
   await geographyTiming.run(newGeographyTiming(), () => client("retry"));
-  assert.equal(calls, 3);
+  assert.equal(calls, 2);
   const miss = events.find(event => event.event === "overpass-miss")!;
   assert.equal(miss.outcome, "complete");
-  assert.equal(miss.attempts, 3);
+  assert.equal(miss.attempts, 2);
   assert.ok(miss.retryMs >= 1400);
   assert.ok(miss.totalMs >= miss.retryMs + miss.queueMs + miss.networkMs);
   assert.ok(events.some(event => event.event === "overpass-retry" && event.status === 503 && event.delayMs === 1500));
 });
 
-test("Germany is the only automatic endpoint without a NextGIS key", async t => {
-  clearEndpointOverrides(t);
+test("Germany is the default and a configured URL replaces it", async t => {
+  clearEndpointOverride(t);
   const urls: string[] = [];
   const client = createOverpassClient({ cacheDir: cacheDir(t), fetch: async url => {
     urls.push(String(url));
@@ -246,35 +137,12 @@ test("Germany is the only automatic endpoint without a NextGIS key", async t => 
   } });
   await client("default");
   assert.deepEqual(urls, ["https://overpass-api.de/api/interpreter"]);
-});
-
-test("NextGIS is primary with a key, falls back on provider failures, and respects the URL override", async t => {
-  clearEndpointOverrides(t);
-  process.env.NEXTGIS_OVERPASS_API_KEY = "example/key?";
-  const nextgis = "https://overpass.nextgis.com/example%2Fkey%3F/api/interpreter";
-  const germany = "https://overpass-api.de/api/interpreter";
-  const urls: string[] = [];
-  let nextgisFailure: number | undefined;
-  const client = createOverpassClient({ cacheDir: cacheDir(t), fetch: async url => {
-    urls.push(String(url));
-    if (String(url) === nextgis && nextgisFailure) return new Response(null, { status: nextgisFailure });
-    return Response.json({ elements: [] });
-  } });
-  await client("primary");
-  assert.deepEqual(urls.splice(0), [nextgis]);
-  for (const status of [429, 401]) {
-    nextgisFailure = status;
-    await client(`failed-${status}`);
-    assert.deepEqual(urls.splice(0), [nextgis, germany]);
-  }
-  await client("cooldown");
-  assert.deepEqual(urls.splice(0), [germany]);
-  process.env.OVERPASS_URL = "https://example.test/api/interpreter";
+  process.env.OVERPASS_URL = "https://example.test/token/api/interpreter";
   await client("override");
-  assert.deepEqual(urls, [process.env.OVERPASS_URL]);
+  assert.deepEqual(urls.slice(1), [process.env.OVERPASS_URL]);
 });
 
-test("a successful empty result stops endpoint fallback and survives a fresh client", async (t) => {
+test("a successful empty result survives a fresh client", async (t) => {
   const dir = cacheDir(t);
   let calls = 0;
   const transport: typeof fetch = async () => {
@@ -329,7 +197,7 @@ test("partial, malformed and failed responses are never cached and failures can 
 });
 
 test("geography warnings exclude credentials echoed by the provider", async t => {
-  clearEndpointOverrides(t);
+  clearEndpointOverride(t);
   const key = "test-overpass-key";
   const endpoint = `https://overpass.example/${key}/api/interpreter`;
   process.env.OVERPASS_URL = endpoint;
@@ -351,6 +219,18 @@ test("geography warnings exclude credentials echoed by the provider", async t =>
     assert.deepEqual(warnings, [`Overpass geography failed: ${item.message}`]);
   }
   assert.deepEqual(fs.readdirSync(dir), []);
+
+  const client = createOverpassClient({ cacheDir: dir, fetch: cases[0].fetch });
+  const sceneDir = cacheDir(t);
+  const scene = await loadGeography([-97.15, 49.88, -97.14, 49.89], "3:4", "auto", undefined, {
+    sceneDir,
+    query: (body, bbox, warnings, label, _post, budget, stats) =>
+      queryOverpass(body, bbox, warnings, label, client, budget, stats),
+  });
+  assert.equal(scene.completeness, "fallback");
+  assert.ok(scene.warnings.some(warning => warning.includes("Overpass HTTP 403")));
+  assert.ok(!JSON.stringify(scene).includes(key));
+  assert.ok(!fs.readFileSync(path.join(sceneDir, `${scene.sceneId}.json`), "utf8").includes(key));
 });
 
 test("expired, corrupt and legacy partial cache entries are refetched", async (t) => {

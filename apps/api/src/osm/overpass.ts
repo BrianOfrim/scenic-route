@@ -12,12 +12,10 @@ import { OSM_CACHE_DIR } from "../paths";
 import { geographyTiming, logGeographyTiming } from "./geographyTiming";
 import { logger } from "../logger";
 
-const PUBLIC_FALLBACK = "https://overpass-api.de/api/interpreter";
+const DEFAULT_ENDPOINT = "https://overpass-api.de/api/interpreter";
 const USER_AGENT = "scenic-route/overpass (https://github.com/scenic-route)";
 const RETRYABLE = new Set([429, 502, 503, 504]);
 const MAX_ATTEMPTS = 3;
-const ENDPOINT_FAILURE_THRESHOLD = 2;
-const ENDPOINT_COOLDOWN_MS = 60_000;
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** Safety stop for one response. A tile past this is failed, not split. */
 const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
@@ -292,7 +290,7 @@ export function elementsToFeatures(elements: unknown[]): OverpassFeature[] {
 type OverpassPayload = { elements: unknown[]; remark?: string };
 type TransportTiming = { queryKey: string; attempts: number; queueMs: number; networkMs: number; retryMs: number };
 type EndpointHealth = { attempts: number; successes: number; failures: number;
-  successNetworkMs: number; consecutiveFailures: number; cooldownUntil: number };
+  successNetworkMs: number };
 
 function endpointHostname(endpoint: string): string {
   try { return new URL(endpoint).hostname; } catch { return "invalid-endpoint"; }
@@ -303,11 +301,10 @@ function timing(event: string, fields: Record<string, unknown>) {
 }
 
 /** Isolated clients let tests exercise cache and transport behavior without live OSM. */
-export function createOverpassClient(options: { cacheDir?: string; fetch?: typeof fetch; now?: () => number } = {}) {
+export function createOverpassClient(options: { cacheDir?: string; fetch?: typeof fetch } = {}) {
   const cacheDir = options.cacheDir ?? OSM_CACHE_DIR;
   const fetchResponse = options.fetch ?? fetch;
   const pending = new Map<string, Promise<OverpassPayload>>();
-  const now = options.now ?? Date.now;
   // The default singleton shares health across geography and other OSM requests.
   // Isolated clients keep their own health, just like their in-flight requests.
   const health = new Map<string, EndpointHealth>();
@@ -315,8 +312,7 @@ export function createOverpassClient(options: { cacheDir?: string; fetch?: typeo
   function endpointHealth(endpoint: string): EndpointHealth {
     let state = health.get(endpoint);
     if (!state) {
-      state = { attempts: 0, successes: 0, failures: 0, successNetworkMs: 0,
-        consecutiveFailures: 0, cooldownUntil: 0 };
+      state = { attempts: 0, successes: 0, failures: 0, successNetworkMs: 0 };
       health.set(endpoint, state);
     }
     return state;
@@ -337,6 +333,7 @@ export function createOverpassClient(options: { cacheDir?: string; fetch?: typeo
     if (context) context.cacheMisses++;
     logGeographyTiming("overpass-cache", { status: "miss", queryKey, cacheReadMs });
     timing("cache", { status: "miss" });
+    const endpoint = process.env.OVERPASS_URL?.trim() || DEFAULT_ENDPOINT;
     const metrics: TransportTiming = { queryKey, attempts: 0, queueMs: 0, networkMs: 0, retryMs: 0 };
     let outcome = "failed";
     let cacheWriteMs = 0;
@@ -344,7 +341,7 @@ export function createOverpassClient(options: { cacheDir?: string; fetch?: typeo
       let lastError: Error | null = null;
       for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
         try {
-          const payload = await postOnce(query, metrics);
+          const payload = await postToEndpoint(endpoint, query, metrics);
           const writeStarted = performance.now();
           writeCache(query, payload);
           cacheWriteMs = performance.now() - writeStarted;
@@ -371,38 +368,6 @@ export function createOverpassClient(options: { cacheDir?: string; fetch?: typeo
     }
   }
 
-  async function postOnce(query: string, metrics: TransportTiming): Promise<OverpassPayload> {
-    const configured = process.env.OVERPASS_URL?.trim();
-    const nextgisKey = process.env.NEXTGIS_OVERPASS_API_KEY?.trim();
-    const nextgis = nextgisKey && `https://overpass.nextgis.com/${encodeURIComponent(nextgisKey)}/api/interpreter`;
-    const endpoints = configured ? [configured] : nextgis ? [nextgis, PUBLIC_FALLBACK] : [PUBLIC_FALLBACK];
-    const available = configured ? endpoints : endpoints.filter(endpoint => endpointHealth(endpoint).cooldownUntil <= now());
-    // If every endpoint is cooling down, probe only the one due to recover first.
-    // Keep an explicit override usable, even when its sole endpoint is unhealthy.
-    const selected = available.length ? available : [endpoints.reduce((earliest, endpoint) =>
-      endpointHealth(endpoint).cooldownUntil < endpointHealth(earliest).cooldownUntil ? endpoint : earliest)];
-    for (const endpoint of endpoints) {
-      if (!selected.includes(endpoint)) logGeographyTiming("overpass-endpoint-skip", {
-        queryKey: metrics.queryKey, endpoint: endpointHostname(endpoint),
-        cooldownMs: Math.max(0, endpointHealth(endpoint).cooldownUntil - now()),
-      });
-    }
-    let lastError: Error | null = null;
-    for (const endpoint of selected) {
-      try {
-        return await postToEndpoint(endpoint, query, metrics);
-      } catch (error) {
-        lastError = error instanceof Error ? error : new Error(String(error));
-        const status = (lastError as Error & { status?: number }).status;
-        // The keyed provider's authentication and rate limits are endpoint-specific.
-        if (status === 403 || (!configured && endpoint === nextgis && (status === 401 || status === 429))) continue;
-        if (status && status >= 400 && status < 500) throw lastError;
-        if (lastError.message.includes("exceeded") || lastError.message.startsWith("Overpass remark:")) throw lastError;
-      }
-    }
-    throw lastError ?? new Error("Overpass request failed");
-  }
-
   async function postToEndpoint(endpoint: string, query: string, metrics: TransportTiming): Promise<OverpassPayload> {
     const queued = performance.now();
     return withOverpassSlot(async () => {
@@ -413,7 +378,6 @@ export function createOverpassClient(options: { cacheDir?: string; fetch?: typeo
       let outcome = "failed";
       let status: number | undefined;
       let errorType: string | undefined;
-      let healthFailure = false;
       try {
         const payload = await sendToEndpoint(endpoint, query);
         outcome = "complete";
@@ -421,10 +385,6 @@ export function createOverpassClient(options: { cacheDir?: string; fetch?: typeo
       } catch (error) {
         status = (error as { status?: number }).status;
         errorType = error instanceof Error ? error.name : "unknown";
-        // Query errors, response-size limits and Overpass remarks are not proof
-        // that an endpoint is unhealthy. Count rate limits and transport faults.
-        healthFailure = status === 401 || status === 403 || status === 429 || (status !== undefined && status >= 500)
-          || errorType === "TimeoutError" || errorType === "TypeError";
         throw error;
       } finally {
         const networkMs = performance.now() - started;
@@ -434,25 +394,15 @@ export function createOverpassClient(options: { cacheDir?: string; fetch?: typeo
         if (outcome === "complete") {
           state.successes++;
           state.successNetworkMs += networkMs;
-          state.consecutiveFailures = 0;
-          state.cooldownUntil = 0;
         } else {
           state.failures++;
-          if (healthFailure) {
-            state.consecutiveFailures++;
-            if (status === 401 || status === 403 || state.consecutiveFailures >= ENDPOINT_FAILURE_THRESHOLD) state.cooldownUntil = now() + ENDPOINT_COOLDOWN_MS;
-          } else {
-            state.consecutiveFailures = 0;
-          }
         }
         logGeographyTiming("overpass-attempt", { queryKey: metrics.queryKey,
           endpoint: endpointHostname(endpoint), attempt: metrics.attempts, queueMs, networkMs, outcome, status, errorType });
         logGeographyTiming("overpass-endpoint-health", { endpoint: endpointHostname(endpoint),
           attempts: state.attempts, successes: state.successes, failures: state.failures,
           failureRate: state.failures / state.attempts,
-          averageSuccessMs: state.successes ? state.successNetworkMs / state.successes : null,
-          consecutiveFailures: state.consecutiveFailures,
-          cooldownMs: Math.max(0, state.cooldownUntil - now()) });
+          averageSuccessMs: state.successes ? state.successNetworkMs / state.successes : null });
       }
     });
   }
