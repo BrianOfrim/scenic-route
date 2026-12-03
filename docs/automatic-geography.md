@@ -37,21 +37,9 @@ enables the existing optional diagnostics for other OSM queries.
 Each `overpass-attempt` includes the endpoint hostname, HTTP failure status, and
 error type. `overpass-endpoint-health` reports cumulative attempts, successes,
 failures, `failureRate` (0–1), `averageSuccessMs` (successful response time,
-excluding queueing), consecutive health failures, and remaining cooldown time.
+excluding queueing).
 These statistics include all OSM traffic through the default client and reset
 when the API process restarts. Raw endpoint URLs and credentials are not logged.
-
-The default order is `overpass.openstreetmap.fr`, then
-`overpass-api.de`. Two consecutive rate-limit, HTTP 5xx, transport, or
-request-timeout failures put an endpoint on cooldown for 60 seconds. During that
-time it is skipped when another endpoint is available; skips emit
-`overpass-endpoint-skip`. After expiry it becomes eligible again, and success
-clears its failure streak. Query errors, Overpass remarks, and response-size
-limits do not trigger cooldown. Request timeouts can fall back to another endpoint.
-If every endpoint is cooling down, only the endpoint due to recover first is
-probed. A configured `OVERPASS_URL` remains the sole endpoint and is still tried
-during cooldown. Selection uses cooldown health rather than ranking by latency;
-the logged failure rates and successful response times allow that comparison.
 
 ## Policy version 1
 
@@ -69,9 +57,10 @@ uses the bundled `scenic-ne-2` Natural Earth provider. A frame requiring more th
 32 query tiles also uses the generalized provider. Budget exhaustion or source
 failures produce an explicit fallback warning.
 
-Overpass requests try `https://overpass.openstreetmap.fr/api/interpreter` first,
-with `https://overpass-api.de/api/interpreter` as the fallback. Setting
-`OVERPASS_URL` overrides both defaults and uses only the configured endpoint.
+Set `OVERPASS_URL` as a server-side secret to use a custom endpoint. It can
+include a provider's API key. When unset, the API uses
+`https://overpass-api.de/api/interpreter`. Geography responses use a generic
+source label and fixed provider error messages.
 
 Geometry is clipped to the aspect-fitted frame, then filtered by visible polygon
 area. Ordinary areas need 12 pixels² locally or 24 pixels² at other scales. Areas
