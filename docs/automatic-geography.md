@@ -42,8 +42,8 @@ These statistics include all OSM traffic through the default client and reset
 when the API process restarts. Raw endpoint URLs and credentials are not logged.
 
 With `NEXTGIS_OVERPASS_API_KEY` set on the server, the order is
-`overpass.nextgis.com`, then `overpass-api.de`. Without the key, the order is
-`overpass.openstreetmap.fr`, then `overpass-api.de`. Two consecutive rate-limit, HTTP 5xx, transport, or
+`overpass.nextgis.com`, then `overpass-api.de`. Without the key, automatic selection uses
+`overpass-api.de` alone. Two consecutive rate-limit, HTTP 5xx, transport, or
 request-timeout failures put an endpoint on cooldown for 60 seconds. An HTTP 403
 starts that cooldown immediately and tries the next eligible endpoint. NextGIS
 also falls back on HTTP 401 and 429. An HTTP 401 starts cooldown immediately. During that

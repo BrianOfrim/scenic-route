@@ -13,10 +13,6 @@ import { geographyTiming, logGeographyTiming } from "./geographyTiming";
 import { logger } from "../logger";
 
 const PUBLIC_FALLBACK = "https://overpass-api.de/api/interpreter";
-const DEFAULT_ENDPOINTS = [
-  "https://overpass.openstreetmap.fr/api/interpreter",
-  PUBLIC_FALLBACK,
-];
 const USER_AGENT = "scenic-route/overpass (https://github.com/scenic-route)";
 const RETRYABLE = new Set([429, 502, 503, 504]);
 const MAX_ATTEMPTS = 3;
@@ -379,7 +375,7 @@ export function createOverpassClient(options: { cacheDir?: string; fetch?: typeo
     const configured = process.env.OVERPASS_URL?.trim();
     const nextgisKey = process.env.NEXTGIS_OVERPASS_API_KEY?.trim();
     const nextgis = nextgisKey && `https://overpass.nextgis.com/${encodeURIComponent(nextgisKey)}/api/interpreter`;
-    const endpoints = configured ? [configured] : nextgis ? [nextgis, PUBLIC_FALLBACK] : DEFAULT_ENDPOINTS;
+    const endpoints = configured ? [configured] : nextgis ? [nextgis, PUBLIC_FALLBACK] : [PUBLIC_FALLBACK];
     const available = configured ? endpoints : endpoints.filter(endpoint => endpointHealth(endpoint).cooldownUntil <= now());
     // If every endpoint is cooling down, probe only the one due to recover first.
     // Keep an explicit override usable, even when its sole endpoint is unhealthy.
