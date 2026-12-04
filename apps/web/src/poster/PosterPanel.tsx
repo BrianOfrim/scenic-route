@@ -1,3 +1,7 @@
+import { PaletteChips } from "./PaletteChips";
+import { ProceduralGenerate, ProceduralOptions } from "./procedural/ProceduralPoster";
+import type { Palette } from "./procedural/modernist";
+import type { TitleLayout } from "./procedural/titleLayouts";
 import type { GeographyScene } from "../../../api/src/osm/geographyPolicy";
 import { GEOGRAPHY_BUCKETS, GEOGRAPHY_VERSION, automaticGeographyAllowance, loadedGeographyIds, visibleGeographyIds } from "../../../api/src/osm/geographyPolicy";
 import { beginGeneration } from "../gallery/generationState";
@@ -772,6 +776,9 @@ export function PosterPanel({
     if (!remote) return item;
     return { ...item, ...remote, nearRouteM: remote.nearRouteM ?? item.nearRouteM };
   });
+  const [procedural, setProcedural] = useState(false);
+  const [proceduralPalettes, setProceduralPalettes] = useState<Palette[]>(["studio"]);
+  const [titleLayout, setTitleLayout] = useState<TitleLayout>("wide-headline");
   const [selectionLimit, setSelectionLimit] = useState<number>(MAX_THEME_SELECTIONS);
   useEffect(() => {
     let cancelled = false;
@@ -1342,6 +1349,13 @@ export function PosterPanel({
       : featureIds;
     return visibleGeographyIds(visibleWays ?? {}, selected);
   }, [geographyMode, featureIds, visibleWays]);
+  const proceduralMaps = useMemo(() => {
+    if (!procedural || !visibleWays) return [];
+    const buckets = new Set(resolvedFeatureIds.map(id => GEOGRAPHY_BUCKETS[id]));
+    if (buckets.has("waterways")) buckets.add("riverAreas");
+    if (geographyMode === "auto" || featureIds.includes("coastline")) buckets.add("ocean");
+    return [Object.fromEntries(Object.entries(visibleWays).filter(([id]) => buckets.has(id)))];
+  }, [procedural, visibleWays, resolvedFeatureIds, geographyMode, featureIds]);
   const hasGeographyLayers = resolvedFeatureIds.length > 0;
   const schematicLayers = useMemo(() => ({
     ...schematicLayersFromFeatureIds(resolvedFeatureIds, routeMarkerMode(showRouteMarkers, croppedLatLng)),
@@ -2256,19 +2270,8 @@ export function PosterPanel({
                   </button>
                   {active && hasPalettes && <div id={`theme-card-palettes-${style.id}`} className="theme-choice-card-body">
                     <div className="subheading">Palette</div>
-                    <div className="selected-theme-palettes" role="group" aria-label={`${style.label} palettes`}>
-                      {paletteChoices(style).map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          className={`chip ${selected.includes(item.id) ? "on" : ""}`}
-                          aria-pressed={selected.includes(item.id)}
-                          onClick={() => togglePalette(style.id, item.id)}
-                        >
-                          {item.label}
-                        </button>
-                      ))}
-                    </div>
+                    <PaletteChips label={`${style.label} palettes`} choices={paletteChoices(style)}
+                      selected={selected} onToggle={id => togglePalette(style.id, id)}/>
                   </div>}
                 </div>;
               })}
@@ -3142,8 +3145,18 @@ export function PosterPanel({
             open
             showTitle={!sheetMode}
             className={workflowPane("themes")}
-            hint={!sheetMode ? themeExamples : undefined}
+            hint={!sheetMode && !procedural ? themeExamples : undefined}
           >
+            <label className="poster-field">Generation method
+              <select value={procedural ? "procedural" : "model"} onChange={event => setProcedural(event.target.value === "procedural")}>
+                <option value="model">Image model</option>
+                <option value="procedural">Procedural · Modernist</option>
+              </select>
+            </label>
+            {procedural ? <ProceduralOptions selected={proceduralPalettes} layout={titleLayout}
+              togglePalette={id => setProceduralPalettes(current => current.includes(id)
+                ? current.filter(palette => palette !== id) : [...current, id])}
+              setLayout={setTitleLayout}/> : <>
             {sheetMode && themeExamples}
             {themeSelection}
             {editingCustom && (
@@ -3170,12 +3183,24 @@ export function PosterPanel({
               />
             </label>
             {sheetMode && !styleIds.length ? <p className="muted">Select a theme to generate</p> : null}
+            </>}
           </PosterSection>
 
         </fieldset>
             <footer className="poster-footer sheet-from-half" aria-label="Generate image">
               {!sheetMode && context.warnings.length ? <p className="muted">{context.warnings.join(" · ")}</p> : null}
               <div className="poster-actions poster-plan-row">
+                {procedural ? <>
+                  <ProceduralGenerate key={activityId} layout={titleLayout} selected={proceduralPalettes}
+                    disabled={busy || geographyIncomplete || !geographyScene || croppedLatLng.length < 2}
+                    input={{ route: croppedLatLng, breaks: croppedRouteBreaks, maps: proceduralMaps,
+                      markers: showRouteMarkers,
+                      title: statIds.includes("title") ? title : "",
+                      subtitle: [subtitle, peopleNames.length ? formatPeople(peopleNames) : ""].filter(Boolean).join(" · "),
+                      location: statIds.includes("location") ? location : "",
+                      credit: geographyScene?.source === "overpass" ? "© OpenStreetMap contributors" : "Map data · Natural Earth" }}/>
+                  {(geographyIncomplete || !geographyScene) && <p className="muted">{planDisabledHint}</p>}
+                </> : <>
                 <button
                   className="button"
                   type="button"
@@ -3193,6 +3218,7 @@ export function PosterPanel({
                         : "Generate image"}
                 </button>
                 {planDisabledHint ? <p className="muted">{planDisabledHint}</p> : null}
+                </>}
               </div>
 
             </footer>

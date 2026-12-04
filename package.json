@@ -36,7 +36,8 @@
     "jobs:status": "tsx scripts/image-jobs.mts status",
     "jobs:drain": "tsx scripts/image-jobs.mts drain",
     "jobs:control": "tsx scripts/image-jobs.mts",
-    "jobs:reconcile": "tsx scripts/image-jobs.mts reconcile"
+    "jobs:reconcile": "tsx scripts/image-jobs.mts reconcile",
+    "poster:modernist": "node --import tsx scripts/poster-modernist.mts"
   },
   "devDependencies": {
     "concurrently": "^9.2.1"

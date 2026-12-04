@@ -193,3 +193,20 @@ Routine deployment and rollback: [operations](docs/runbooks/operations.md). Job 
 ## Poster evaluation lab
 
 The [LLM judge and manual evaluation tools](docs/poster-judge.md) compare saved posters with their references, collect human ratings, review disagreements, annotate teaching examples and compare rubric/few-shot experiments. They run separately from the app; generated images, ratings and reports stay outside version control.
+
+### Procedural Modernist posters
+
+Render a GPS activity as a 2:3 vector print with a separate title block, map and location footer. The original palettes are Studio, Pool and Cobalt. Four additional presets adapt Modernist color relationships to the same map layers. The digital inks are interpretive choices.
+
+- `de-stijl` gives water the blue plane, parks the yellow and the track the red, with black street lines on ivory. [Mondrian, *Composition in Red, Blue, and Yellow*, MoMA](https://www.moma.org/collection/works/80160)
+- `ember` pairs peach paper with burnt-orange water and a deep red-orange route. Yellow marks parkland. [Albers, *Homage to the Square: “Yes”*, National Gallery of Art](https://www.nga.gov/artworks/195048-homage-square-yes)
+- `light-rising` puts a lemon-yellow track on a slate ground with pale blue water. Albers recorded yellow, gray and a mixture of white and blue on the reverse of the painting. [Albers, *Study for Homage to the Square: Light Rising*, National Gallery of Art](https://www.nga.gov/artworks/74822-study-homage-square-light-rising)
+- `green-proof` uses a single green hue in several values, from sage water to a forest-green route, inspired by a one-ink lithograph on paper. [Kelly, *Green*, National Gallery of Art](https://www.nga.gov/artworks/136478-green)
+
+```sh
+npm run poster:modernist -- path/to/activity.gpx --location "City · Region" --out ./prints
+```
+
+Use `--layout wide-headline`, `--layout centered-stack`, or `--layout corner-stack` to select a title treatment. Use `--layout all --palette studio` to compare the three on the same map. Each layout gets its own output filename.
+
+The command writes an editable SVG and a 1600 × 2400 PNG for each palette. Use `--palette pool` for one print, or override the GPX title and distance/date line with `--title` and `--subtitle`. The location defaults to coordinates from the track. Geography comes from the existing map loader, which uses OpenStreetMap for local detail and Natural Earth for wider views or fallback. For repeatable offline runs, pass `--scene path/to/scene.json` with a saved Scenic Route geography scene covering the track.
