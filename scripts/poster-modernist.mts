@@ -9,16 +9,18 @@ import type { GeographyScene } from "../apps/api/src/osm/geographyPolicy";
 import { themes, preparePoster, type Palette } from "../apps/web/src/poster/procedural/themes";
 import { routeFrame, titleOnRight } from "../apps/web/src/poster/procedural/map";
 
-import { titleLayouts, fitTitle, type TitleLayout } from "../apps/web/src/poster/procedural/titleLayouts";
+import { layoutsFor, fitTitle, type TitleLayout } from "../apps/web/src/poster/procedural/titleLayouts";
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-  minimal: { type: "boolean" }, layout: { type: "string" }, help: { type: "boolean" }, palette: { type: "string", default: "all" },
+  bauhaus: { type: "boolean" }, minimal: { type: "boolean" }, layout: { type: "string" }, help: { type: "boolean" }, palette: { type: "string", default: "all" },
   title: { type: "string" }, location: { type: "string" }, subtitle: { type: "string" },
   scene: { type: "string" }, out: { type: "string" },
 }});
-const theme = values.minimal ? "swiss" : "modernist";
-const command = values.minimal ? "minimal" : "modernist";
+if (values.minimal && values.bauhaus) throw new Error("Choose one procedural theme.");
+const theme = values.bauhaus ? "bauhaus" : values.minimal ? "swiss" : "modernist";
+const command = theme === "swiss" ? "minimal" : theme;
 const { palettes } = themes[theme];
+const titleLayouts = layoutsFor(theme);
 const choices = ["all", ...Object.keys(palettes)];
 if (values.help || positionals.length !== 1) {
   console.log(`npm run poster:${command} -- activity.gpx [--palette ${choices.join("|")}] [--layout ${titleLayouts.join("|")}|all] [--title TEXT] [--subtitle TEXT] [--location TEXT] [--scene saved-geography.json] [--out DIRECTORY]`);
@@ -31,7 +33,7 @@ if (values.layout && values.layout !== "all" && !titleLayouts.includes(values.la
 const file = positionals[0];
 const parsed = parseGpx(await fs.readFile(file, "utf8"));
 const activity = gpxToActivityFields(parsed, path.basename(file));
-const frame = routeFrame(activity.latlng);
+const frame = routeFrame(activity.latlng, themes[theme].frame);
 const scenes: GeographyScene[] = [];
 if (values.scene) {
   const saved = JSON.parse(await fs.readFile(values.scene, "utf8"));
@@ -58,7 +60,7 @@ await fs.mkdir(dir, { recursive: true });
 const right = layouts.includes("corner-stack") && titleOnRight(activity.latlng);
 const render = preparePoster(theme, { route: activity.latlng, breaks: activity.routeBreaks, maps: scenes.map(s => s.ways) });
 for (const layout of layouts) {
-  const treatment = layout ?? (values.minimal ? "wide-headline" : undefined);
+  const treatment = layout ?? (theme === "modernist" ? undefined : "wide-headline");
   const titleBlock = treatment && await fitTitle(title, treatment, right, measureTitle, theme);
   for (const name of selected) {
     const svg = render(name as Palette, { titleBlock, title, subtitle, location,

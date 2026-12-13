@@ -1,15 +1,25 @@
+import { geometricTitle, measureGeometric } from "./bauhausType";
+import type { Theme } from "./themes";
+
 export const titleLayouts = ["wide-headline", "centered-stack", "corner-stack"] as const;
-export type TitleLayout = typeof titleLayouts[number];
+const bauhausLayouts = [...titleLayouts, "asymmetric", "vertical", "exhibition"] as const;
+export type TitleLayout = typeof bauhausLayouts[number];
+export function layoutsFor(theme: Theme): readonly TitleLayout[] {
+  return theme === "bauhaus" ? bauhausLayouts : titleLayouts;
+}
 export type TitleBlock = {
-  lines: string[]; size: number; firstBaseline: number; leading: number;
+  layout: TitleLayout; lines: string[]; size: number; firstBaseline: number; leading: number;
   subtitleBaseline: number; x: number; anchor: "middle" | "start" | "end";
 };
 
 // Measure at a common size before fitting all lines to the same type scale.
-export async function fitTitle(title: string, layout: TitleLayout, right: boolean, measureWidth: (value: string) => number | Promise<number>, theme: "modernist" | "swiss" = "modernist"): Promise<TitleBlock> {
+export async function fitTitle(title: string, layout: TitleLayout, right: boolean, measureWidth: (value: string) => number | Promise<number>, theme: Theme = "modernist"): Promise<TitleBlock> {
+  if (theme === "bauhaus") {
+    title = title.toLowerCase().trim().replace(/\s+/g, " ");
+    if (geometricTitle(title)) measureWidth = measureGeometric;
+  }
   const words = title.trim().match(/\([^)]*\)|\S+/g) ?? [""];
   const corner = layout === "corner-stack";
-  const count = Math.min(words.length, corner ? 3 : layout === "centered-stack" ? 2 : 1);
   const cache = new Map<string, number>();
   async function measure(value: string) {
     if (!value) return 0;
@@ -19,6 +29,9 @@ export async function fitTitle(title: string, layout: TitleLayout, right: boolea
     cache.set(value, width);
     return width;
   }
+  const stack = layout === "centered-stack" || layout === "exhibition"
+    || (layout === "asymmetric" && words.length > 1 && await measure(words.join(" ")) > 960);
+  const count = Math.min(words.length, corner ? 3 : stack ? 2 : 1);
   const lines: string[] = [];
   let start = 0;
   for (let slots = count; slots > 1; slots--) {
@@ -34,12 +47,30 @@ export async function fitTitle(title: string, layout: TitleLayout, right: boolea
   }
   lines.push(words.slice(start).join(" "));
   const widest = Math.max(1, ...await Promise.all(lines.map(measure)));
+  if (theme === "bauhaus") {
+    if (layout === "vertical") {
+      return { layout, lines, size: Math.min(126, 1120 * 80 / widest), leading: 0, firstBaseline: 112,
+        subtitleBaseline: 1010, x: 0, anchor: "start" };
+    }
+    if (layout === "asymmetric" || layout === "exhibition") {
+      const grid = layout === "exhibition";
+      const size = Math.min((grid ? 164 : 96) / count, (grid ? 514 : 544) * 80 / widest);
+      const leading = size * 1.18;
+      return { layout, lines, size, leading, firstBaseline: (grid ? 108 : 80) + size * 0.25 - (count - 1) * leading / 2,
+        subtitleBaseline: grid ? 196 : 155, x: grid ? 28 : 32, anchor: "start" };
+    }
+    const size = Math.min(109 / count, (corner ? 510 : 724) * 80 / widest);
+    const leading = size * 1.18;
+    const firstBaseline = (148 - (count - 1) * leading) / 2 + size * 0.28;
+    return { layout, lines, size, leading, firstBaseline, subtitleBaseline: 169,
+      x: corner ? (right ? 766 : 34) : 400, anchor: corner ? (right ? "end" : "start") : "middle" };
+  }
   if (theme === "swiss") {
     const wide = layout === "wide-headline";
     const size = Math.floor(Math.min(wide ? 112 : 144 / count, (corner ? 470 : 716) * 80 / widest));
     const leading = size * 0.97;
     const firstBaseline = 91 - (count - 1) * leading / 2 + size * 0.26;
-    return { lines, size, leading, firstBaseline, subtitleBaseline: firstBaseline + (count - 1) * leading + 36,
+    return { layout, lines, size, leading, firstBaseline, subtitleBaseline: firstBaseline + (count - 1) * leading + 36,
       x: wide ? 34 : corner ? (right ? 766 : 34) : 400,
       anchor: wide ? "start" : corner ? (right ? "end" : "start") : "middle" };
   }
@@ -47,6 +78,6 @@ export async function fitTitle(title: string, layout: TitleLayout, right: boolea
     (corner ? 423 : 712) * 80 / widest, 140 / count));
   const leading = size * 0.99;
   const firstBaseline = 98 - (count - 1) * leading / 2 + size * 0.22;
-  return {lines, size, leading, firstBaseline, subtitleBaseline:firstBaseline + (count - 1) * leading + 28,
+  return {layout, lines, size, leading, firstBaseline, subtitleBaseline:firstBaseline + (count - 1) * leading + 28,
     x:corner ? (right ? 766 : 34) : 400, anchor:corner ? (right ? "end" : "start") : "middle"};
 }

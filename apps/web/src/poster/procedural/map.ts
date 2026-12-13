@@ -3,12 +3,14 @@ import type { Geometry, Position } from "geojson";
 import type { BBox, LatLng } from "../../../../api/src/geo";
 import type { GeographyWays } from "../../../../api/src/osm/geographyPolicy";
 
-const width = 800, height = 1200, left = 34, top = 204, mapW = 732, mapH = 902;
+const width = 800, height = 1200;
+const insetFrame = { left: 34, top: 204, mapW: 732, mapH: 902, routeFit: 0.90 };
 const normalize = (degrees: number) => ((degrees + 180) % 360 + 360) % 360 - 180;
 
 // A local cylindrical projection stays well-defined at high latitudes. Unwrap the
 // track before fitting so a crossing of 180° occupies a single map window.
-export function routeFrame(route: LatLng[]) {
+export function routeFrame(route: LatLng[], frame = insetFrame) {
+  const { left, top, mapW, mapH } = frame;
   if (route.length < 2) throw new Error("A poster needs at least two GPS points");
   let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
   let last = route[0][1];
@@ -20,7 +22,7 @@ export function routeFrame(route: LatLng[]) {
   }
   const cx = (west + east) / 2, cy = (south + north) / 2;
   const cos = Math.max(0.001, Math.cos(cy * Math.PI / 180));
-  const scale = 0.90 * Math.min(mapW / Math.max((east - west) * cos, 0.001), mapH / Math.max(north - south, 0.001));
+  const scale = frame.routeFit * Math.min(mapW / Math.max((east - west) * cos, 0.001), mapH / Math.max(north - south, 0.001));
   const halfX = Math.min(180, mapW / (2 * scale * cos)), halfY = mapH / (2 * scale);
   const start = normalize(cx - halfX), end = start + halfX * 2;
   const boxes: BBox[] = [];
@@ -68,8 +70,8 @@ export type Captions = {
   title: string; subtitle: string; location: string; credit: string; titleBlock?: TitleBlock;
 };
 
-export function prepareMap(input: MapInput) {
-  const { project } = routeFrame(input.route);
+export function prepareMap(input: MapInput, frame = insetFrame) {
+  const { project } = routeFrame(input.route, frame);
   function pathsFor(keys: string[]) {
     const paths: string[] = [];
     for (const ways of input.maps) for (const key of keys) for (const f of ways[key]?.features ?? []) {
@@ -90,12 +92,13 @@ export function prepareMap(input: MapInput) {
   return { pathsFor, track, markers };
 }
 
-export function posterSvg(input: Captions, paper: string, ink: string, heading: string, map: string, footer: string) {
+export function posterSvg(input: Captions, paper: string, ink: string, heading: string, map: string, footer: string, frame = insetFrame, mapTransform = "") {
+  const { left, top, mapW, mapH } = frame;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 800 1200">
 <title>${escapeText(input.title)}</title>${input.credit ? `<desc>${escapeText(input.credit)}</desc>` : ""}<defs><clipPath id="map"><rect x="${left}" y="${top}" width="${mapW}" height="${mapH}"/></clipPath></defs>
 <rect width="800" height="1200" fill="${paper}"/>
 <g font-family="Helvetica Neue, Arial, sans-serif" text-anchor="middle" fill="${ink}">
 ${heading}
-<g clip-path="url(#map)">${map}</g>
+<g${mapTransform ? ` transform="${mapTransform}"` : ""} clip-path="url(#map)">${map}</g>
 ${footer}</g></svg>`;
 }

@@ -1,22 +1,16 @@
 import { PaletteChips } from "../PaletteChips";
 import { paletteChoices, themes, type Palette, type Theme } from "./themes";
-import { titleLayouts, type TitleLayout } from "./titleLayouts";
 
-const layoutNames: Record<TitleLayout, string> = {
-  "wide-headline": "Wide headline", "centered-stack": "Centered stack", "corner-stack": "Corner stack",
-};
-
-export function ProceduralOptions({ theme, selected, layout, togglePalette, setLayout }: {
+export function ProceduralOptions({ theme, selected, togglePalette }: {
   theme: Theme;
-  selected: Palette[]; layout: TitleLayout; togglePalette: (id: Palette) => void; setLayout: (value: TitleLayout) => void;
+  selected: Palette[];
+  togglePalette: (id: Palette) => void;
 }) {
+  const choices = paletteChoices(theme);
   return <>
     <div className="subheading">Palette</div>
-    <PaletteChips label={`${themes[theme].label} palettes`} choices={paletteChoices(theme)} selected={selected} onToggle={togglePalette}/>
-    <label className="poster-field">Title layout
-      <select value={layout} onChange={e => setLayout(e.target.value as TitleLayout)}>
-        {titleLayouts.map(id => <option key={id} value={id}>{layoutNames[id]}</option>)}
-      </select>
-    </label>
+    {choices.length === 1 ? <span>{choices[0].label}</span> :
+      <PaletteChips label={`${themes[theme].label} palettes`} choices={choices} selected={selected} onToggle={togglePalette}/>}
+    <p className="muted">Title layouts are shuffled automatically.</p>
   </>;
 }

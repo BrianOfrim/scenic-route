@@ -194,11 +194,17 @@ Routine deployment and rollback: [operations](docs/runbooks/operations.md). Job 
 
 The [LLM judge and manual evaluation tools](docs/poster-judge.md) compare saved posters with their references, collect human ratings, review disagreements, annotate teaching examples and compare rubric/few-shot experiments. They run separately from the app; generated images, ratings and reports stay outside version control.
 
-### Procedural Minimal and Modernist posters
+### Procedural Bauhaus, Minimal and Modernist posters
 
-In the composer, choose **Procedural · Minimal** or **Procedural · Modernist** under **Themes → Generation method**. The server uses the activity's crop, the saved geography scene, the selected layers and extent, and the chosen title layout to create one poster per palette. The gallery receives the full batch together, with PNG and SVG downloads and the saved editor setup. The renderer runs one batch at a time per API process and returns a retryable busy response when occupied. It uses no image-model calls or generation credits.
+In the composer, choose **Procedural · Bauhaus**, **Procedural · Minimal** or **Procedural · Modernist** under **Themes → Generation method**. The server uses the activity's crop, the saved geography scene, and the selected layers and extent to create one poster per palette. The composer shuffles eligible title layouts across palettes without repeats until each has been used. Each poster stores its layout, and retries preserve the batch. The gallery receives the full batch together, with PNG and SVG downloads and the saved editor setup. The renderer runs one batch at a time per API process and returns a retryable busy response when occupied. It uses no image-model calls or generation credits.
 
-Both themes render a GPS activity as a 2:3 vector print with a separate title block, map and location footer.
+All three themes render a GPS activity as a 2:3 vector print with a separate title block, map and location footer.
+
+**Bauhaus** uses the Primary palette with yellow land, blue water and a red route. The map spans the sheet between black bars. Lowercase Latin titles use geometric SVG paths. Names with accents, numbers or other scripts use system sans-serif text.
+
+```sh
+npm run poster:bauhaus -- path/to/activity.gpx --location "City · Region" --out ./prints
+```
 
 **Minimal** uses hairline roads, muted map fills and a single accent route. Its default wide headline is left-aligned. The command below renders all ten palettes. For one print, use `--palette` with `red`, `process-blue`, `forest-green`, `international-orange`, `burgundy`, `ultramarine`, `monochrome`, `midnight`, `kraft` or `glacier`.
 
@@ -217,6 +223,6 @@ npm run poster:minimal -- path/to/activity.gpx --location "City · Region" --out
 npm run poster:modernist -- path/to/activity.gpx --location "City · Region" --out ./prints
 ```
 
-Use `--layout wide-headline`, `--layout centered-stack`, or `--layout corner-stack` to select a title treatment. Use `--layout all --palette studio` to compare the three on the same map. Each layout gets its own output filename.
+The CLI supports fixed layouts with `--layout wide-headline`, `--layout centered-stack`, or `--layout corner-stack`. Bauhaus also supports `asymmetric`, `vertical` and `exhibition`. Use `--layout all` to compare every placement on the same map. Each layout gets its own output filename.
 
 The command writes an editable SVG and a 1600 × 2400 PNG for each palette. Use `--palette pool` for one print, or override the GPX title and distance/date line with `--title` and `--subtitle`. The location defaults to coordinates from the track. Geography comes from the existing map loader, which uses OpenStreetMap for local detail and Natural Earth for wider views or fallback. For repeatable offline runs, pass `--scene path/to/scene.json` with a saved Scenic Route geography scene covering the track.

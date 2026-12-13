@@ -752,7 +752,7 @@ async function retryPosterJob(id: string) {
 export class ExpiredMapSceneError extends Error {}
 
 export async function generateProceduralPosters(body: {
-  activityId: number; submissionId: string; sceneId: string; styleId: Theme; palettes: Palette[]; layout: TitleLayout;
+  activityId: number; submissionId: string; sceneId: string; styleId: Theme; palettes: Palette[];
   title: string; subtitle: string; location: string; extent: ProceduralExtent; editor: PosterEditorSnapshot;
 }) {
   const response = await apiFetch("/api/poster/procedural", {
