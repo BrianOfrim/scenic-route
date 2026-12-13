@@ -392,6 +392,21 @@ test("regional OSM scenes use explicit land and ocean beneath detailed features"
   assert.ok(scene.ways.coastline.features.length > 0);
 });
 
+test("adding the coastline in manual mode brings its ocean fill into the saved scene", async t => {
+  const sceneDir = await fs.mkdtemp(path.join(os.tmpdir(), "geography-test-"));
+  t.after(() => fs.rm(sceneDir, { recursive: true, force: true }));
+  const base = await loadGeography(city, "3:4", "manual", undefined, {
+    sceneDir, featureIds: ["parks"], query: async () => collection([]),
+  });
+  const coast: Feature = { type: "Feature", properties: { tags: { natural: "coastline" } },
+    geometry: { type: "LineString", coordinates: [[-113.6, 53.52], [-113.4, 53.52]] } };
+  const scene = await extendGeography(city, "3:4", base.sceneId, ["coastline"], {
+    sceneDir, query: async () => collection([coast]),
+  });
+  assert.equal(scene.ways.coastline.features.length, 1);
+  assert.equal(scene.ways.ocean.features[0].properties?.geographyClass, "ocean");
+});
+
 test("Galloping Goose fills the ocean when an incomplete OSM shoreline prevents inference", async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "geography-test-"));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));

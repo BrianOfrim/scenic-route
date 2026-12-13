@@ -9,7 +9,7 @@ import type { Feature, FeatureCollection } from "geojson";
 import type { BBox } from "../geo";
 import { FEATURE_CATALOG } from "./catalog";
 import { splitWays } from "./features";
-import { clipWaysToQueryFrame } from "./geoExtent";
+import { clipWaysToQueryFrame, refineCoastalOcean } from "./geoExtent";
 import { emptyCollection, queryOverpass, type OverpassQueryStats } from "./overpass";
 import { GEOGRAPHY_BUCKETS, GEOGRAPHY_VERSION, geographyPolicy, geographySelectors, loadedGeographyIds, resolveGeographyScene, visibleGeographyIds, type GeographyDetailScope, type GeographyMode, type GeographyWays, type GeographyScene } from "./geographyPolicy";
 import { isAreaFeature, waterClass } from "./waterClasses";
@@ -213,9 +213,7 @@ async function loadGeographyScene(bbox: BBox, aspect: string, mode: GeographyMod
       `${element.name ?? `${element.type}/${element.id}`} (${element.memberCount.toLocaleString("en-US")} ${element.type === "way" ? "nodes" : "members"})`);
     warnings.push(`${omittedElements.length} oversized map ${omittedElements.length === 1 ? "object was" : "objects were"} omitted: ${examples.join(", ")}${omittedElements.length > 3 ? ", …" : ""}. Other detailed geography is shown.`);
   }
-  // At regional OSM detail, a clipped collection of coastline ways can form a
-  // false ocean polygon covering the whole frame. Use explicit generalized
-  // land/ocean polygons as the base beneath the detailed OSM features instead.
+  // Keep a generalized reference to validate the detailed ocean before publishing it.
   const regionalOsmBase = mode === "auto" && source === "overpass" && policy.metersPerPixel >= 50;
   if (regionalOsmBase) ways = { ...ways, ...await naturalEarth(bbox, zoom, ["land", "ocean"]) };
   // Full polygon clipping preserves lakes containing the entire frame.
@@ -233,6 +231,9 @@ async function loadGeographyScene(bbox: BBox, aspect: string, mode: GeographyMod
   if (options.featureIds?.includes("urban")) separated = { ...separated,
     ...clipWaysToQueryFrame(await naturalEarth(bbox, zoom, ["urban"]), bbox, 0, false) };
   const resolved = mode === "auto" || options.featureIds ? resolveGeographyScene(separated, policy, options.route, detailScope, options.featureIds) : separated;
+  if ((regionalOsmBase || coastalFallback) && resolved.coastline && resolved.ocean) {
+    resolved.ocean = refineCoastalOcean(resolved.coastline, resolved.ocean, bbox);
+  }
   const scene: GeographyScene = { bbox, ways: resolved, featureIds: visibleGeographyIds(resolved, Object.keys(GEOGRAPHY_BUCKETS)),
     policyVersion: policy.version, profile: policy.profile, metersPerPixel: policy.metersPerPixel,
     source, sourceVersion: source === "natural-earth" ? "scenic-ne-2"
@@ -272,6 +273,7 @@ export async function extendGeography(bbox: BBox, aspect: string, baseSceneId: s
   for (const id of missing) {
     const bucket = GEOGRAPHY_BUCKETS[id];
     ways[bucket] = added.ways[bucket] ?? emptyCollection();
+    if (id === "coastline") ways.ocean = added.ways.ocean ?? emptyCollection();
     if (id === "rivers") ways.riverAreas = added.ways.riverAreas ?? emptyCollection();
   }
   const scene: GeographyScene = { ...base, sceneId: undefined, ways,

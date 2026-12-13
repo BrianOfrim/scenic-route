@@ -1,5 +1,6 @@
 /** Extra geography extents: rotated box, convex hull, loop interior, and area-aware corridor. */
 
+import type { Feature, FeatureCollection, Polygon } from "geojson";
 import { padBbox, type BBox } from "../geo";
 import {
   clipWaysToCorridor,
@@ -402,8 +403,54 @@ function joinedCoastlines(features: ExtentFeature[]): number[][][] {
   return joined;
 }
 
+// Sample polygon interiors, including island holes, on a fixed grid. Scan each
+// row once per polygon so large regional shorelines stay inexpensive to check.
+const OCEAN_GRID = 32;
+function oceanMask(features: Feature[], [west, south, east, north]: BBox) {
+  const mask = new Uint8Array(OCEAN_GRID * OCEAN_GRID);
+  const col = (x: number) => Math.max(0, Math.min(OCEAN_GRID, Math.ceil((x - west) * OCEAN_GRID / (east - west) - 0.5)));
+  for (const { geometry } of features) {
+    const polygons = geometry.type === "Polygon" ? [geometry.coordinates]
+      : geometry.type === "MultiPolygon" ? geometry.coordinates : [];
+    for (const polygon of polygons) for (let row = 0; row < OCEAN_GRID; row++) {
+      const y = south + (row + 0.5) * (north - south) / OCEAN_GRID;
+      const crossings: number[] = [];
+      for (const ring of polygon) for (let i = 1; i < ring.length; i++) {
+        const a = ring[i - 1], b = ring[i];
+        if ((a[1] > y) !== (b[1] > y)) crossings.push(a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1]));
+      }
+      crossings.sort((a, b) => a - b);
+      for (let i = 1; i < crossings.length; i += 2) {
+        mask.fill(1, row * OCEAN_GRID + col(crossings[i - 1]), row * OCEAN_GRID + col(crossings[i]));
+      }
+    }
+  }
+  return mask;
+}
+
+/** Use complete directed shores only when they preserve the broad land/water split.
+ * The grid validates the result. The actual fill follows the vector coastline. */
+export function refineCoastalOcean(coastline: FeatureCollection, ocean: FeatureCollection, bbox: BBox): FeatureCollection {
+  if (!coastline.features.length || !ocean.features.length) return ocean;
+  const features = coastlineWaterFeatures(coastline.features, queryFrameRing(bbox, 0), "validated");
+  if (!features.length) return ocean;
+  const base = oceanMask(ocean.features, bbox);
+  const detail = oceanMask(features, bbox);
+  let water = 0, flooded = 0, drained = 0;
+  for (let i = 0; i < base.length; i++) {
+    water += base[i];
+    if (base[i] !== detail[i]) {
+      if (base[i]) drained++;
+      else flooded++;
+    }
+  }
+  // Check both classes separately: a mostly ocean frame can still lose all its land.
+  if (!water || water === base.length || flooded > (base.length - water) * 0.1 || drained > water * 0.1) return ocean;
+  return { type: "FeatureCollection", features };
+}
+
 /** Coastline is directed with water on the right. Close it along the frame. */
-function coastlineWaterFeatures(features: ExtentFeature[], ring: LngLat[]): ExtentFeature[] {
+function coastlineWaterFeatures(features: ExtentFeature[], ring: LngLat[], mode: "strict" | "validated" = "strict"): Feature<Polygon>[] {
   const { local, lat0 } = frameLocals(ring);
   const perim = perimeter(local);
   if (perim <= 0) return [];
@@ -426,9 +473,10 @@ function coastlineWaterFeatures(features: ExtentFeature[], ring: LngLat[]): Exte
       chains.push({ pts, start, end });
     }
   }
-  // An unfinished mainland shore cannot establish which part of the frame is
-  // ocean. In particular, small closed islands alone must not flood that frame.
-  if (incompleteShore) return [];
+  // Without a reference, a missing coast can turn the whole frame into water.
+  // With one, require a frame-spanning chain before ignoring dangling fragments.
+  if (mode === "strict" && incompleteShore) return [];
+  if (mode === "validated" && !chains.length) return [];
   const polygons: Pt[][][] = [];
   for (const water of enclosedWater) polygons.push([water]);
   const unused = new Set(chains);
@@ -467,7 +515,7 @@ function coastlineWaterFeatures(features: ExtentFeature[], ring: LngLat[]): Exte
       if (host) host.push(hole);
     }
   }
-  return polygons.flatMap((polygon) => {
+  return polygons.flatMap((polygon): Feature<Polygon>[] => {
     const coordinates = normalizeWinding(polygon.map((pts) => pts.map((point) => unproject(point, lat0))), lat0);
     if (coordinates[0].length < 4) return [];
     return [{ type: "Feature", geometry: { type: "Polygon", coordinates }, properties: { tags: { natural: "water" }, geographyClass: "ocean" } }];

@@ -4,6 +4,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import sharp from "sharp";
 import { parseGpx, gpxToActivityFields } from "../apps/api/src/gpx";
+import { refineCoastalOcean } from "../apps/api/src/osm/geoExtent";
 import type { GeographyScene } from "../apps/api/src/osm/geographyPolicy";
 import { themes, preparePoster, type Palette } from "../apps/web/src/poster/procedural/themes";
 import { routeFrame, titleOnRight } from "../apps/web/src/poster/procedural/map";
@@ -34,8 +35,13 @@ const frame = routeFrame(activity.latlng);
 const scenes: GeographyScene[] = [];
 if (values.scene) {
   const saved = JSON.parse(await fs.readFile(values.scene, "utf8"));
-  const scene = saved.scene ?? saved;
+  const scene: GeographyScene = saved.scene ?? saved;
   if (!scene.ways || !Array.isArray(scene.bbox)) throw new Error("Expected a saved Scenic Route geography scene.");
+  // Offline scenes predate cache invalidation. Rebuild only the coarse ocean overlay.
+  if (scene.policyVersion < 13 && scene.source === "overpass" && scene.ways.coastline
+    && scene.ways.ocean?.features.some(f => String(f.properties?.id).startsWith("ne/ocean/"))) {
+    scene.ways.ocean = refineCoastalOcean(scene.ways.coastline, scene.ways.ocean, scene.bbox);
+  }
   scenes.push(scene);
 } else {
   const { loadGeography } = await import("../apps/api/src/osm/geography");
