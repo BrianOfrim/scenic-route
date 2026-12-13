@@ -100,6 +100,18 @@ export function parseGeographyBbox(raw: unknown): BBox {
   return raw as BBox;
 }
 
+export async function readOwnedGeographyScene(userId: string, sceneId: string): Promise<GeographyScene | null> {
+  assertSafeUserId(userId);
+  if (!/^[a-f0-9]{64}$/.test(sceneId)) return null;
+  try {
+    const saved = JSON.parse(await fs.readFile(path.join(OSM_CACHE_DIR, "scenes", userId, `${sceneId}.json`), "utf8"));
+    return saved.scene?.policyVersion === GEOGRAPHY_VERSION ? { ...saved.scene, sceneId } : null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
 export async function loadGeography(bbox: BBox, aspect: string, mode: GeographyMode = "auto", savedSceneId?: string, options: { route?: [number, number][]; detailScope?: GeographyDetailScope; routeDetail?: boolean; sceneDir?: string; query?: typeof queryOverpass; featureIds?: string[] } = {}): Promise<GeographyScene> {
   return geographyTiming.run(newGeographyTiming(), async () => {
     const started = performance.now();

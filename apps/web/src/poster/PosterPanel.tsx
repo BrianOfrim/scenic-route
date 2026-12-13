@@ -1,6 +1,7 @@
 import { PaletteChips } from "./PaletteChips";
-import { ProceduralGenerate, ProceduralOptions } from "./procedural/ProceduralPoster";
-import type { Palette } from "./procedural/modernist";
+import { ProceduralOptions } from "./procedural/ProceduralPoster";
+import { palettes, type Palette, type ProceduralExtent } from "./procedural/modernist";
+import { noteArrivedPosters } from "../gallery/arrivedPosters";
 import type { TitleLayout } from "./procedural/titleLayouts";
 import type { GeographyScene } from "../../../api/src/osm/geographyPolicy";
 import { GEOGRAPHY_BUCKETS, GEOGRAPHY_VERSION, automaticGeographyAllowance, loadedGeographyIds, visibleGeographyIds } from "../../../api/src/osm/geographyPolicy";
@@ -17,6 +18,8 @@ import {
   formatKm,
   lookupPosterLandmark,
   submitPosterBatch,
+  generateProceduralPosters,
+  ExpiredMapSceneError,
   uploadPosterReferences,
   type FormattedStat,
   type ImageModelOption,
@@ -776,9 +779,13 @@ export function PosterPanel({
     if (!remote) return item;
     return { ...item, ...remote, nearRouteM: remote.nearRouteM ?? item.nearRouteM };
   });
-  const [procedural, setProcedural] = useState(false);
-  const [proceduralPalettes, setProceduralPalettes] = useState<Palette[]>(["studio"]);
-  const [titleLayout, setTitleLayout] = useState<TitleLayout>("wide-headline");
+  const [procedural, setProcedural] = useState(Boolean(refineFrom?.proceduralLayout));
+  const [proceduralPalettes, setProceduralPalettes] = useState<Palette[]>(() => {
+    const palette = refineFrom?.paletteId;
+    return [palette && Object.hasOwn(palettes, palette) ? palette as Palette : "studio"];
+  });
+  const proceduralSubmission = useRef<{ key: string; id: string } | null>(null);
+  const [titleLayout, setTitleLayout] = useState<TitleLayout>(refineFrom?.proceduralLayout ?? "wide-headline");
   const [selectionLimit, setSelectionLimit] = useState<number>(MAX_THEME_SELECTIONS);
   useEffect(() => {
     let cancelled = false;
@@ -789,9 +796,18 @@ export function PosterPanel({
   const seeded = useMemo(() => editorSeed(refineFrom), [refineFrom]);
   const [selectedChip, setSelectedChip] = useState<{ kind: "area" | "trail" | "poi"; name: string } | null>(null);
   const [context, setContext] = useState<PosterContext | null>(null);
-  const [corridorOverride, setCorridorOverride] = useState<number | null>(null);
-  const [geoScope, setGeoScope] = useState<GeoScope>("all");
-  const [polygon, setPolygon] = useState<OutlineHistory>(emptyOutline);
+  const [corridorOverride, setCorridorOverride] = useState<number | null>(() => {
+    const extent = refineFrom?.proceduralExtent;
+    return extent?.kind === "corridor" || extent?.kind === "ends" ? extent.corridorM : null;
+  });
+  const [geoScope, setGeoScope] = useState<GeoScope>(() => {
+    const kind = refineFrom?.proceduralExtent?.kind;
+    return kind === "ring" ? "polygon" : kind ?? "all";
+  });
+  const [polygon, setPolygon] = useState<OutlineHistory>(() => {
+    const extent = refineFrom?.proceduralExtent;
+    return { ...emptyOutline(), points: extent?.kind === "ring" ? extent.ring : [] };
+  });
   const [rectangle, setRectangle] = useState<OutlineHistory>(emptyOutline);
   const [rectAnchor, setRectAnchor] = useState<LngLat | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1349,13 +1365,6 @@ export function PosterPanel({
       : featureIds;
     return visibleGeographyIds(visibleWays ?? {}, selected);
   }, [geographyMode, featureIds, visibleWays]);
-  const proceduralMaps = useMemo(() => {
-    if (!procedural || !visibleWays) return [];
-    const buckets = new Set(resolvedFeatureIds.map(id => GEOGRAPHY_BUCKETS[id]));
-    if (buckets.has("waterways")) buckets.add("riverAreas");
-    if (geographyMode === "auto" || featureIds.includes("coastline")) buckets.add("ocean");
-    return [Object.fromEntries(Object.entries(visibleWays).filter(([id]) => buckets.has(id)))];
-  }, [procedural, visibleWays, resolvedFeatureIds, geographyMode, featureIds]);
   const hasGeographyLayers = resolvedFeatureIds.length > 0;
   const schematicLayers = useMemo(() => ({
     ...schematicLayersFromFeatureIds(resolvedFeatureIds, routeMarkerMode(showRouteMarkers, croppedLatLng)),
@@ -1880,50 +1889,88 @@ export function PosterPanel({
       batchId,
       model: job.model,
       variants,
-      editor: captureEditorSnapshot({
-        geographyMode,
-        routeDetail: false,
-        detailScope: "none",
-        geographyPolicyVersion: geographyScene?.policyVersion,
-        geographySceneId: geographyScene?.sceneId,
-        geographyFrameKey,
-        featureIds,
-        landmarkNearM,
-        labels,
-        trailNames,
-        trailAliases,
-        areaNames,
-        customPois,
-        customWays,
-        cropStart,
-        cropEnd,
-        showRouteMarkers,
-        routeOnly,
-        title,
-        location: locationOverride,
-        locationMode,
-        dateOverride,
-        sportOverride,
-        distanceOverrideMeters,
-        startPlace,
-        finishPlace,
-        placesEdited,
-        sharedPlace: null,
-        statIds,
-        statUnits,
-        people,
-        peopleEnabled,
-        aspectRatio,
-        styleIds,
-        stylePrompt,
-        vibes,
-        paletteIdsByStyle,
-        imageModelIds: activeImageModelIds,
-        variants,
-        specs,
-        planCosts,
-      }),
+      editor: captureCurrentSetup(),
     };
+  }
+
+  function captureCurrentSetup() {
+    return captureEditorSnapshot({
+      geographyMode,
+      routeDetail: false,
+      detailScope: "none",
+      geographyPolicyVersion: geographyScene?.policyVersion,
+      geographySceneId: geographyScene?.sceneId,
+      geographyFrameKey,
+      featureIds,
+      landmarkNearM,
+      labels,
+      trailNames,
+      trailAliases,
+      areaNames,
+      customPois,
+      customWays,
+      cropStart,
+      cropEnd,
+      showRouteMarkers,
+      routeOnly,
+      title,
+      location: locationOverride,
+      locationMode,
+      dateOverride,
+      sportOverride,
+      distanceOverrideMeters,
+      startPlace,
+      finishPlace,
+      placesEdited,
+      sharedPlace: null,
+      statIds,
+      statUnits,
+      people,
+      peopleEnabled,
+      aspectRatio,
+      styleIds,
+      stylePrompt,
+      vibes,
+      paletteIdsByStyle,
+      imageModelIds: activeImageModelIds,
+      variants,
+      specs,
+      planCosts,
+    });
+  }
+
+  async function handleProceduralGenerate() {
+    if (!geographyScene?.sceneId || geographyIncomplete || !proceduralPalettes.length || generating) return;
+    const extent: ProceduralExtent = (geoScope === "corridor" || geoScope === "ends") && corridorMeters != null
+      ? { kind: geoScope, corridorM: corridorMeters }
+      : shapeRing ? { kind: "ring", ring: shapeRing } : { kind: "all" };
+    const request = {
+      activityId, sceneId: geographyScene.sceneId, palettes: proceduralPalettes, layout: titleLayout, extent,
+      title: statIds.includes("title") ? title : "",
+      subtitle: [subtitle, peopleNames.length ? formatPeople(peopleNames) : ""].filter(Boolean).join(" · "),
+      location: statIds.includes("location") ? location : "",
+      editor: { ...captureCurrentSetup(), styleIds: ["modernist"], paletteIdsByStyle: { modernist: proceduralPalettes } },
+    };
+    const key = JSON.stringify(request);
+    const submissionId = proceduralSubmission.current?.key === key ? proceduralSubmission.current.id : crypto.randomUUID();
+    proceduralSubmission.current = { key, id: submissionId };
+    setError(null);
+    setGenerating(true);
+    try {
+      const posters = await generateProceduralPosters({ ...request, submissionId });
+      proceduralSubmission.current = null;
+      noteArrivedPosters(posters);
+      onGenerationStarted?.();
+    } catch (error) {
+      if (error instanceof ExpiredMapSceneError) {
+        automaticScene.current = null;
+        setGeographyResult(current => current?.scene.sceneId === request.sceneId ? null : current);
+        setGeographyRetry(n => n + 1);
+      }
+      setError(error instanceof Error ? error.message : "Procedural generation failed.");
+    } finally {
+      setGenerating(false);
+    }
   }
 
   async function handleGenerate() {
@@ -3191,14 +3238,12 @@ export function PosterPanel({
               {!sheetMode && context.warnings.length ? <p className="muted">{context.warnings.join(" · ")}</p> : null}
               <div className="poster-actions poster-plan-row">
                 {procedural ? <>
-                  <ProceduralGenerate key={activityId} layout={titleLayout} selected={proceduralPalettes}
-                    disabled={busy || geographyIncomplete || !geographyScene || croppedLatLng.length < 2}
-                    input={{ route: croppedLatLng, breaks: croppedRouteBreaks, maps: proceduralMaps,
-                      markers: showRouteMarkers,
-                      title: statIds.includes("title") ? title : "",
-                      subtitle: [subtitle, peopleNames.length ? formatPeople(peopleNames) : ""].filter(Boolean).join(" · "),
-                      location: statIds.includes("location") ? location : "",
-                      credit: geographyScene?.source === "overpass" ? "© OpenStreetMap contributors" : "Map data · Natural Earth" }}/>
+                  <button className="button" type="button"
+                    disabled={busy || geographyIncomplete || !geographyScene?.sceneId || croppedLatLng.length < 2 || !proceduralPalettes.length}
+                    onClick={() => void handleProceduralGenerate()}>
+                    {generating ? "Rendering…" : proceduralPalettes.length > 1
+                      ? `Generate ${proceduralPalettes.length} Modernist posters` : "Generate Modernist poster"}
+                  </button>
                   {(geographyIncomplete || !geographyScene) && <p className="muted">{planDisabledHint}</p>}
                 </> : <>
                 <button

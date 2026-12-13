@@ -1,3 +1,5 @@
+import type { Palette, ProceduralExtent } from "./poster/procedural/modernist";
+import type { TitleLayout } from "./poster/procedural/titleLayouts";
 import { readImportEvents, type ImportProgress, type ImportStatus } from "./importProgress";
 import type { GeographyScene } from "../../api/src/osm/geographyPolicy";
 import { noteArrivedPosters } from "./gallery/arrivedPosters";
@@ -213,6 +215,9 @@ export type PosterRecord = {
   variant?: number;
   url: string;
   thumbUrl?: string;
+  svgUrl?: string;
+  proceduralLayout?: TitleLayout;
+  proceduralExtent?: ProceduralExtent;
   /** Inline WebP from the generate response. Session-only; the list endpoint does not send it. */
   thumbDataUrl?: string;
   favorited?: boolean;
@@ -744,6 +749,19 @@ async function retryPosterJob(id: string) {
   mergeServerGenerationJobs(jobs, retryPosterJob, dismissPosterJob);
   notifyPosterJobsChanged();
 }
+export class ExpiredMapSceneError extends Error {}
+
+export async function generateProceduralPosters(body: {
+  activityId: number; submissionId: string; sceneId: string; palettes: Palette[]; layout: TitleLayout;
+  title: string; subtitle: string; location: string; extent: ProceduralExtent; editor: PosterEditorSnapshot;
+}) {
+  const response = await apiFetch("/api/poster/procedural", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  if (response.status === 409) throw new ExpiredMapSceneError("The map expired. Once it reloads, generate again.");
+  return (await readJson<{ posters: PosterRecord[] }>(response)).posters;
+}
+
 export async function submitPosterBatch(body: { submissionId: string; jobs: { plan: unknown; generate: unknown }[] }) {
   const { jobs } = await readJson<{ jobs: ServerGenerationJob[] }>(await apiFetch("/api/poster/jobs", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),

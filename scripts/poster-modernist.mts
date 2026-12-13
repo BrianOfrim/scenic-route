@@ -1,10 +1,11 @@
+import { measureTitle } from "../apps/api/src/modernistTitle";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import sharp from "sharp";
 import { parseGpx, gpxToActivityFields } from "../apps/api/src/gpx";
 import type { GeographyScene } from "../apps/api/src/osm/geographyPolicy";
-import { palettes, renderModernist, routeFrame, titleOnRight, type Palette } from "../apps/web/src/poster/procedural/modernist";
+import { palettes, prepareModernist, routeFrame, titleOnRight, type Palette } from "../apps/web/src/poster/procedural/modernist";
 
 import { titleLayouts, fitTitle, type TitleLayout } from "../apps/web/src/poster/procedural/titleLayouts";
 
@@ -45,15 +46,11 @@ const dir = values.out ?? path.join("data/posters/modernist", path.parse(file).n
 await fs.mkdir(dir, { recursive: true });
 // Put a corner title opposite the route’s uppermost concentration.
 const right = titleOnRight(activity.latlng);
-async function measureTitle(value: string) {
-  const text = value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-  return (await sharp({text:{text, font:"Helvetica Neue Bold 80", dpi:72}}).metadata()).width;
-}
+const render = prepareModernist({ route: activity.latlng, breaks: activity.routeBreaks, maps: scenes.map(s => s.ways) });
 for (const layout of layouts) {
   const titleBlock = layout && await fitTitle(title, layout, right, measureTitle);
   for (const name of selected) {
-    const svg = renderModernist({ route: activity.latlng, breaks: activity.routeBreaks, maps: scenes.map(s => s.ways),
-      palette: name as Palette, titleBlock, title, subtitle, location,
+    const svg = render(name as Palette, { titleBlock, title, subtitle, location,
       credit: scenes.some(s => s.source === "overpass") ? "© OpenStreetMap contributors" : scenes.length ? "Map data · Natural Earth" : "" });
     const base = path.join(dir, layout ? name + "-" + layout : name);
     await fs.writeFile(base + ".svg", svg);

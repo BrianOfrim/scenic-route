@@ -1,3 +1,5 @@
+import { generateProceduralPosters } from "./proceduralPosters";
+import { readPosterSvg } from "./poster";
 import { generationWorkerStatus, JobConflictError } from "./durableJobs";
 import { logger } from "./logger";
 import { backfillPosterIndex } from "./publication";
@@ -284,6 +286,15 @@ app.post("/api/poster/references", async (c) => {
   }
 });
 
+app.post("/api/poster/procedural", bodyLimit({ maxSize: 256 * 1024 }), async c => {
+  try {
+    const body = await c.req.json().catch(() => null);
+    return c.json({ posters: await generateProceduralPosters(currentUserId(c), body) }, 201);
+  } catch (error) {
+    return fail(c, error);
+  }
+});
+
 app.post("/api/poster/jobs", async c => {
   try { return c.json({ jobs: await submitGenerationJobs(currentUserId(c), await c.req.json()) }); }
   catch (error) { return fail(c,error); }
@@ -383,6 +394,20 @@ app.get("/api/posters/:id", async (c) => {
 app.get("/api/posters/:id/image.png", async (c) => {
   try {
     return png(await readPosterPng(currentUserId(c), c.req.param("id")));
+  } catch (error) {
+    return fail(c, error);
+  }
+});
+
+app.get("/api/posters/:id/image.svg", async c => {
+  try {
+    const svg = await readPosterSvg(currentUserId(c), c.req.param("id"));
+    return c.body(new Uint8Array(svg), 200, {
+      "Content-Type": "image/svg+xml",
+      "Content-Disposition": "attachment",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Cache-Control": "private, no-store",
+    });
   } catch (error) {
     return fail(c, error);
   }

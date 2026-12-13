@@ -13,6 +13,16 @@ export const palettes = {
   "green-proof": { paper: "#f5f5e9", ink: "#19392e", water: "#8db89b", cover: "#599567", route: "#005232" },
 };
 export type Palette = keyof typeof palettes;
+export const PROCEDURAL_MODEL = "procedural";
+
+export type ProceduralExtent = { kind: "all" } | { kind: "corridor" | "ends"; corridorM: number }
+  | { kind: "ring"; ring: [number, number][] };
+
+export const proceduralPaletteNames: Record<Palette, string> = {
+  studio: "Studio", pool: "Pool", cobalt: "Cobalt", "de-stijl": "De Stijl", ember: "Ember",
+  "light-rising": "Light Rising", "green-proof": "Green Proof",
+};
+
 const width = 800, height = 1200, left = 34, top = 204, mapW = 732, mapH = 902;
 const normalize = (degrees: number) => ((degrees + 180) % 360 + 360) % 360 - 180;
 
@@ -50,8 +60,9 @@ export function titleOnRight(route: LatLng[]) {
   return upper.reduce((sum, point) => sum + point[0], 0) / upper.length < width / 2;
 }
 
-function escapeText(value: string) {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+export function escapeText(value: string) {
+  return value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ud800-\udfff\ufffe\uffff]/gu, "")
+    .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
 function geometryPath(geometry: Geometry, project: ReturnType<typeof routeFrame>["project"]): string {
@@ -70,42 +81,68 @@ function geometryPath(geometry: Geometry, project: ReturnType<typeof routeFrame>
   }
 }
 
-export function renderModernist(input: {
-  route: LatLng[]; breaks: number[]; maps: GeographyWays[]; palette: Palette;
-  title: string; subtitle: string; location: string; credit: string; markers?: boolean; titleBlock?: TitleBlock;
-}) {
+type MapInput = {
+  route: LatLng[]; breaks: number[]; maps: GeographyWays[]; markers?: boolean;
+};
+type Captions = {
+  title: string; subtitle: string; location: string; credit: string; titleBlock?: TitleBlock;
+};
+
+// Projection and path serialization are shared across every palette and title layout in a batch.
+export function prepareModernist(input: MapInput) {
   const { project } = routeFrame(input.route);
-  const p = palettes[input.palette];
-  const elements: string[] = [];
-  function layer(keys: string[], color: string, strokeWidth = 0, opacity = 1) {
-    elements.push(`<g fill="${strokeWidth ? "none" : color}" fill-rule="evenodd" stroke="${strokeWidth ? color : "none"}" stroke-width="${strokeWidth}" opacity="${opacity}">`);
+  function layer(keys: string[], ink: keyof typeof palettes.studio, strokeWidth = 0, opacity = 1, studioOpacity = opacity) {
+    const paths: string[] = [];
     for (const ways of input.maps) for (const key of keys) for (const f of ways[key]?.features ?? []) {
-      if (f.geometry) elements.push(`<path d="${geometryPath(f.geometry, project)}"/>`);
+      if (!f.geometry) continue;
+      const path = geometryPath(f.geometry, project);
+      if (path) paths.push(`<path d="${path}"/>`);
     }
-    elements.push("</g>");
+    const content = paths.join("");
+    return (palette: Palette) => {
+      const color = palettes[palette][ink];
+      return `<g fill="${strokeWidth ? "none" : color}" fill-rule="evenodd" stroke="${strokeWidth ? color : "none"}" stroke-width="${strokeWidth}" opacity="${palette === "studio" ? studioOpacity : opacity}">${content}</g>`;
+    };
   }
-  layer(["urban"], p.cover, 0, 0.14);
-  layer(["farmland", "vegetation", "rock", "beaches"], p.cover, 0, 0.35);
-  layer(["forest", "parks", "wetlands"], p.cover, 0, input.palette === "studio" ? 0.9 : 0.55);
-  layer(["ocean", "riverAreas", "water"], p.water);
-  layer(["coastline", "waterways"], p.water, 1.6);
-  layer(["paths", "rail", "streets"], p.ink, 0.85, 0.44);
-  layer(["roads"], p.ink, 1.35, 0.72);
+  const layers = [
+    layer(["urban"], "cover", 0, 0.14),
+    layer(["farmland", "vegetation", "rock", "beaches"], "cover", 0, 0.35),
+    layer(["forest", "parks", "wetlands", "cemeteries"], "cover", 0, 0.55, 0.9),
+    layer(["glaciers"], "water", 0, 0.32),
+    layer(["ocean", "riverAreas", "water"], "water"),
+    layer(["coastline", "waterways"], "water", 1.6),
+    layer(["cliffs"], "ink", 1.2, 0.6),
+    layer(["paths", "rail", "streets"], "ink", 0.85, 0.44),
+    layer(["roads"], "ink", 1.35, 0.72),
+  ];
   const breaks = new Set(input.breaks);
   const track = input.route.map(([lat, lng], i) => {
     const [x, y] = project(lng, lat);
     return (i === 0 || breaks.has(i) ? "M" : "L") + x.toFixed(1) + "," + y.toFixed(1);
   }).join("");
-  // Keep a narrow paper keyline under the route where it crosses dark features.
-  elements.push(`<g fill="none" stroke-linejoin="round" stroke-linecap="round"><path stroke="${p.paper}" stroke-width="7" d="${track}"/><path stroke="${p.route}" stroke-width="4.8" d="${track}"/></g>`);
-  for (const index of input.markers === false ? [] : [0, input.route.length - 1]) {
-    const [lat, lng] = input.route[index];
-    const [x, y] = project(lng, lat);
-    elements.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5" stroke="${p.paper}" stroke-width="2" fill="${p.route}"/>`);
-  }
+  const markers = input.markers === false ? [] : [input.route[0], input.route[input.route.length - 1]]
+    .map(([lat, lng]) => project(lng, lat));
+
+  return (palette: Palette, captions: Captions) => {
+    const p = palettes[palette];
+    const elements = layers.map(render => render(palette));
+    // Keep a narrow paper keyline under the route where it crosses dark features.
+    elements.push(`<g fill="none" stroke-linejoin="round" stroke-linecap="round"><path stroke="${p.paper}" stroke-width="7" d="${track}"/><path stroke="${p.route}" stroke-width="4.8" d="${track}"/></g>`);
+    for (const [x, y] of markers) {
+      elements.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5" stroke="${p.paper}" stroke-width="2" fill="${p.route}"/>`);
+    }
+    return composePoster(captions, p, elements.join(""));
+  };
+}
+
+export function renderModernist(input: MapInput & Captions & { palette: Palette }) {
+  return prepareModernist(input)(input.palette, input);
+}
+
+function composePoster(input: Captions, p: typeof palettes[Palette], map: string) {
   const words = input.title.trim().split(/\s+/);
   const lines = [words.join(" ")];
-  if (lines[0].length > 21 && words.length > 1) {
+  if (!input.titleBlock && lines[0].length > 21 && words.length > 1) {
     let split = 1;
     while (split + 1 < words.length && Math.abs(words.slice(0, split + 1).join(" ").length - lines[0].length / 2)
       < Math.abs(words.slice(0, split).join(" ").length - lines[0].length / 2)) split++;
@@ -126,6 +163,6 @@ ${label(input.subtitle, lines.length === 1 ? 156 : 174, 23, 600)}`;
 <rect width="800" height="1200" fill="${p.paper}"/>
 <g font-family="Helvetica Neue, Arial, sans-serif" text-anchor="middle" fill="${p.ink}">
 ${heading}
-<g clip-path="url(#map)">${elements.join("")}</g>
+<g clip-path="url(#map)">${map}</g>
 ${label(input.location, 1157, 22, 600)}</g></svg>`;
 }

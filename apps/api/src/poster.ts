@@ -1,3 +1,5 @@
+import type { ProceduralExtent } from "../../web/src/poster/procedural/modernist";
+import type { TitleLayout } from "../../web/src/poster/procedural/titleLayouts";
 import { imageAttemptContext } from "./jobContext";
 import { registerStagedRecord } from "./publication";
 import { requireGenerationConsent } from "./participation";
@@ -20,8 +22,8 @@ import { withPosterQuota } from "./posterQuota";
 import { annotatedPoster, validateEditAnnotation, type EditAnnotation } from "./refinementAnnotation";
 
 export class PosterError extends Error {
-  readonly status: 400 | 401 | 404 | 502 | 504;
-  constructor(message: string, status: 400 | 401 | 404 | 502 | 504 = 400) {
+  readonly status: 400 | 401 | 404 | 409 | 502 | 503 | 504;
+  constructor(message: string, status: 400 | 401 | 404 | 409 | 502 | 503 | 504 = 400) {
     super(message);
     this.name = "PosterError";
     this.status = status;
@@ -66,6 +68,9 @@ export type PosterRecord = {
   variant?: number;
   url: string;
   thumbUrl?: string;
+  svgUrl?: string;
+  proceduralLayout?: TitleLayout;
+  proceduralExtent?: ProceduralExtent;
   /** Inline WebP returned only on generate/modify so the gallery can paint before a separate thumb fetch. Not stored. */
   thumbDataUrl?: string;
   favorited?: boolean;
@@ -524,6 +529,7 @@ export function toPosterListItem(record: PosterRecord): PosterRecord {
     variant: record.variant,
     url: posterImageUrl(record.posterId),
     thumbUrl: posterThumbUrl(record.posterId),
+    svgUrl: record.svgUrl ? `/api/posters/${record.posterId}/image.svg` : undefined,
     favorited: record.favorited,
   };
 }
@@ -649,6 +655,13 @@ export async function readPosterRef(userId: string, posterId: string, index: num
   const bytes = await posterStore().get(userId, `${posterId}.ref-${index}.png`);
   if (!bytes) throw new PosterError("reference not found", 404);
   return bytes;
+}
+
+export async function readPosterSvg(userId: string, posterId: string): Promise<Buffer> {
+  if (!isSafePosterId(posterId)) throw new PosterError("Image not found.", 404);
+  const svg = await posterStore().get(userId, `${posterId}.svg`);
+  if (!svg) throw new PosterError("SVG not found.", 404);
+  return svg;
 }
 
 export async function readPosterAnnotation(userId: string, posterId: string): Promise<Buffer> {

@@ -196,6 +196,8 @@ The [LLM judge and manual evaluation tools](docs/poster-judge.md) compare saved 
 
 ### Procedural Modernist posters
 
+In the composer, choose **Procedural · Modernist** under **Themes → Generation method**. The server uses the activity's crop, the saved geography scene, the selected layers and extent, and the chosen title layout to create one poster per palette. The gallery receives the full batch together, with PNG and SVG downloads and the saved editor setup. The renderer runs one batch at a time per API process and returns a retryable busy response when occupied. It uses no image-model calls or generation credits.
+
 Render a GPS activity as a 2:3 vector print with a separate title block, map and location footer. The original palettes are Studio, Pool and Cobalt. Four additional presets adapt Modernist color relationships to the same map layers. The digital inks are interpretive choices.
 
 - `de-stijl` gives water the blue plane, parks the yellow and the track the red, with black street lines on ivory. [Mondrian, *Composition in Red, Blue, and Yellow*, MoMA](https://www.moma.org/collection/works/80160)

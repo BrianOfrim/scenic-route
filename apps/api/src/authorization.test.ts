@@ -14,6 +14,9 @@ import { generatePoster, modifyPoster, variantPoster, PosterError } from "./post
 import { buildInitialPoster } from "./planner";
 import type { AuthUser } from "./auth";
 import sharp from "sharp";
+import { OSM_CACHE_DIR } from "./paths";
+import { GEOGRAPHY_VERSION } from "./osm/geographyPolicy";
+import { getPosterQuota } from "./posterQuota";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "scenic-authorization-"));
 const store = createLocalStore(root);
@@ -67,7 +70,7 @@ after(async () => {
 const mutations: [string, string][] = [
   ["POST", "/api/activities/import"], ["POST", "/api/activities/remove"],
   ["POST", "/api/poster/landmark"], ["POST", "/api/poster/references"], ["POST", "/api/poster/plan"],
-  ["POST", "/api/poster/modify"], ["POST", "/api/poster/variant"],
+  ["POST", "/api/poster/procedural"], ["POST", "/api/poster/modify"], ["POST", "/api/poster/variant"],
   ["POST", "/api/poster/jobs"], ["POST", "/api/poster/jobs/guessed/retry"], ["DELETE", "/api/poster/jobs/guessed"],
   ["PATCH", `/api/posters/${posterId}`], ["DELETE", `/api/posters/${posterId}`], ["DELETE", "/api/account"],
 ];
@@ -298,4 +301,64 @@ test("refinement and variant endpoints return queued jobs before provider execut
       assert.equal(payload.posters, undefined);
     }
   } finally { removeUserGenerationJobs(alice.id); }
+});
+
+test("procedural variants publish together, preserve geography and support private gallery downloads", async t => {
+  const indexed = process.env.POSTER_INDEX_ENABLED;
+  process.env.POSTER_INDEX_ENABLED = "true";
+  const activityId = 43;
+  for (const user of users) {
+    await query(`INSERT INTO activities (user_id, id, name, type, sport_type, start_date, distance, imported, latlng)
+      VALUES ($1, $2, 'Procedural ride', 'Ride', 'Ride', '2026-10-08', 100, 1, '[[51,-115],[51.1,-115.1]]')`,
+    [user.id, activityId]);
+  }
+  const sceneId = randomUUID().replaceAll("-", "").repeat(2);
+  const dir = path.join(OSM_CACHE_DIR, "scenes", alice.id);
+  t.after(async () => {
+    if (indexed === undefined) delete process.env.POSTER_INDEX_ENABLED;
+    else process.env.POSTER_INDEX_ENABLED = indexed;
+    fs.rmSync(dir, { recursive: true, force: true });
+    await query("DELETE FROM image_storage_attempts WHERE user_id=$1", [alice.id]);
+  });
+  fs.mkdirSync(dir, { recursive: true });
+  const patch = { type: "FeatureCollection", features: [{ type: "Feature", properties: {},
+    geometry: { type: "Polygon", coordinates: [[[-115,51],[-115.01,51],[-115,51.01],[-115,51]]] } }] };
+  fs.writeFileSync(path.join(dir, `${sceneId}.json`), JSON.stringify({ scene: {
+    policyVersion: GEOGRAPHY_VERSION, source: "overpass", ways: { parks: patch, water: patch },
+  } }));
+  const body = { activityId, submissionId: randomUUID(), sceneId, palettes: ["studio", "pool"],
+    layout: "centered-stack", title: "Alice & parks", subtitle: "1 km", location: "Alberta",
+    extent: { kind: "all" }, editor: { geographyMode: "manual", featureIds: ["parks"], cropStart: 0, cropEnd: 1 } };
+  const quota = (await getPosterQuota(alice.id)).used;
+  const submit = (user: AuthUser, input: unknown = body) => request(user, "/api/poster/procedural", "POST", input);
+  assert.equal((await submit(bob)).status, 409, "another account cannot reuse the scene");
+  const response = await submit(alice);
+  assert.equal(response.status, 201, await response.clone().text());
+  const { posters } = await response.json() as { posters: { posterId: string; paletteId: string; svgUrl: string; url: string }[] };
+  assert.deepEqual(posters.map(p => p.paletteId), ["studio", "pool"]);
+  const gallery = await (await request(alice, "/api/posters/page")).json() as { posters: { posterId: string }[] };
+  assert.ok(posters.every(poster => gallery.posters.some(item => item.posterId === poster.posterId)));
+  const [first] = posters;
+  const svgResponse = await request(alice, first.svgUrl);
+  assert.equal(svgResponse.status, 200);
+  assert.equal(svgResponse.headers.get("content-disposition"), "attachment");
+  const svg = await svgResponse.text();
+  assert.match(svg, /Alice &amp; parks/);
+  assert.match(svg, /fill="#b99b45"[^>]*opacity="0.9"><path/);
+  assert.doesNotMatch(svg, /fill="#494846"[^>]*><path/);
+  const png = await request(alice, first.url);
+  const meta = await sharp(Buffer.from(await png.arrayBuffer())).metadata();
+  assert.deepEqual([meta.width, meta.height], [1600, 2400]);
+  assert.equal((await request(bob, first.svgUrl)).status, 404);
+  assert.equal((await request(bob, first.url)).status, 404);
+  const retried = await (await submit(alice)).json() as { posters: typeof posters };
+  assert.deepEqual(retried.posters.map(p => p.posterId), posters.map(p => p.posterId));
+  assert.equal((await getPosterQuota(alice.id)).used, quota);
+  const outsideExtent = await submit(alice, { ...body, submissionId: randomUUID(), palettes: ["studio"],
+    extent: { kind: "ring", ring: [[-114, 52], [-114.01, 52], [-114, 52.01]] },
+  });
+  assert.equal(outsideExtent.status, 201, await outsideExtent.clone().text());
+  const outside = await outsideExtent.json() as { posters: typeof posters };
+  const outsideSvg = await (await request(alice, outside.posters[0].svgUrl)).text();
+  assert.doesNotMatch(outsideSvg, /fill="#b99b45"[^>]*opacity="0.9"><path/);
 });
