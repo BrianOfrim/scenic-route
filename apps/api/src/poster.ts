@@ -1,3 +1,4 @@
+import { isTheme } from "../../web/src/poster/procedural/themes";
 import type { ProceduralExtent } from "../../web/src/poster/procedural/themes";
 import type { TitleLayout } from "../../web/src/poster/procedural/titleLayouts";
 import { imageAttemptContext } from "./jobContext";
@@ -28,6 +29,10 @@ export class PosterError extends Error {
     this.name = "PosterError";
     this.status = status;
   }
+}
+
+export function assertImageModelStyle(styleId: unknown) {
+  if (isTheme(styleId)) throw new PosterError("This theme renders procedurally. Reopen the poster setup to generate it.");
 }
 
 export type PosterRecord = {
@@ -277,6 +282,7 @@ export function newPosterId() {
 
 export async function generatePoster(userId: string, body: GeneratePosterBody): Promise<PosterRecord[]> {
   await requireGenerationConsent(userId);
+  assertImageModelStyle(body.styleId);
   // Public requests must not forward arbitrary URLs to the image provider.
   // persistReferences is independently supplied and cannot establish URL ownership.
   for (const reference of dataUrls(body.references)) decodeDataUrl(reference);
@@ -406,6 +412,7 @@ export async function modifyPoster(userId: string, body: ModifyPosterBody): Prom
   catch { throw new PosterError("Invalid edit annotation"); }
   const source = await readPosterRecord(userId, body.posterId);
   if (!source) throw new PosterError("image not found", 404);
+  assertImageModelStyle(source.styleId);
   if (!source.spec || source.prompt == null) throw new PosterError("image is missing prompt data", 502);
   const previousBytes = await readPosterPng(userId, source.posterId);
   const store = posterStore();
@@ -464,6 +471,7 @@ export async function variantPoster(userId: string, body: VariantPosterBody): Pr
   await requireGenerationConsent(userId);
   const source = await readPosterRecord(userId, body.posterId);
   if (!source) throw new PosterError("image not found", 404);
+  assertImageModelStyle(source.styleId);
   if (!source.spec || !source.prompt?.trim()) throw new PosterError("image is missing prompt data", 502);
   const grounding = await readPosterGroundingUrls(userId, source.posterId, source.referenceCount);
   if (!grounding.length) throw new PosterError("image is missing grounding images");

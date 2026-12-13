@@ -196,7 +196,7 @@ The [LLM judge and manual evaluation tools](docs/poster-judge.md) compare saved 
 
 ### Procedural Bauhaus, Minimal and Modernist posters
 
-In the composer, choose **Procedural · Bauhaus**, **Procedural · Minimal** or **Procedural · Modernist** under **Themes → Generation method**. The server uses the activity's crop, the saved geography scene, and the selected layers and extent to create one poster per palette. The composer shuffles eligible title layouts across palettes without repeats until each has been used. Each poster stores its layout, and retries preserve the batch. The gallery receives the full batch together, with PNG and SVG downloads and the saved editor setup. The renderer runs one batch at a time per API process and returns a retryable busy response when occupied. It uses no image-model calls or generation credits.
+Choose **Bauhaus**, **Minimal** or **Modernist** in the regular Themes picker. These themes always render procedurally. For mixed selections, each procedural theme renders in sequence before the remaining themes enter the image-model queue. Only image-model selections count toward the model selection limit. The server uses the activity's crop, the saved geography scene, and the selected layers and extent to create one poster per palette. The composer shuffles eligible title layouts across palettes without repeats until each has been used. Each poster stores its layout, and retries preserve the batch. The gallery receives the full batch together, with PNG and SVG downloads and the saved editor setup. The renderer runs one batch at a time per API process and returns a retryable busy response when occupied. It uses no image-model calls or generation credits.
 
 All three themes render a GPS activity as a 2:3 vector print with a separate title block, map and location footer.
 
@@ -206,7 +206,7 @@ All three themes render a GPS activity as a 2:3 vector print with a separate tit
 npm run poster:bauhaus -- path/to/activity.gpx --location "City · Region" --out ./prints
 ```
 
-**Minimal** uses hairline roads, muted map fills and a single accent route. Its default wide headline is left-aligned. The command below renders all ten palettes. For one print, use `--palette` with `red`, `process-blue`, `forest-green`, `international-orange`, `burgundy`, `ultramarine`, `monochrome`, `midnight`, `kraft` or `glacier`.
+**Minimal** uses hairline roads, muted map fills and a single accent route. The command below renders all ten palettes. For one print, use `--palette` with `red`, `process-blue`, `forest-green`, `international-orange`, `burgundy`, `ultramarine`, `monochrome`, `midnight`, `kraft` or `glacier`.
 
 ```sh
 npm run poster:minimal -- path/to/activity.gpx --location "City · Region" --out ./prints

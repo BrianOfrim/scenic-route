@@ -8,7 +8,7 @@ import { styleById } from "../../apps/web/src/poster/styles";
 
 test("Minimal extends the Swiss palette catalog and preserves breaks and marker preferences", async () => {
   const choices = paletteChoices("swiss");
-  assert.deepEqual(choices.slice(0, 3), styleById("swiss").palettes!.map(({ id, label }) => ({ id, label })));
+  assert.deepEqual(choices, styleById("swiss").palettes!.map(({ id, label }) => ({ id, label })));
   assert.deepEqual(choices.slice(3).map(choice => choice.label), [
     "International Orange", "Burgundy", "Ultramarine", "Monochrome", "Midnight", "Kraft", "Glacier",
   ]);

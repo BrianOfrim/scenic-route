@@ -59,3 +59,21 @@ test("Quiet field continues a lake only if it spans the bottom of the map", asyn
   assert.match(print(-1), /height="303" fill="#d9dad6"/);
   assert.match(print(0.9), /height="303" fill="#f7f6f2"/);
 });
+
+test("the composer routes all print palettes separately from image-model jobs", async () => {
+  const { generationPlan, paletteChoices } = await import("../../apps/web/src/poster/procedural/themes");
+  const { styleById } = await import("../../apps/web/src/poster/styles");
+  const selections = { swiss: ["midnight", "red"], modernist: ["ember", "cobalt"], bauhaus: ["primary"] };
+  const plan = generationPlan(["swiss", "wpa", "modernist", "bauhaus", "custom"], selections);
+  assert.deepEqual(Object.fromEntries(plan.prints), selections);
+  assert.equal(plan.printCount, 5);
+  assert.deepEqual(plan.modelSlots.map(slot => slot.styleId), ["wpa", "custom"]);
+  for (const theme of ["swiss", "modernist", "bauhaus"] as const) {
+    const choices = paletteChoices(theme);
+    assert.deepEqual(styleById(theme).palettes?.map(({ id, label }) => ({ id, label })), choices);
+    const ids = choices.map(choice => choice.id);
+    const only = generationPlan([theme], { [theme]: ids });
+    assert.deepEqual(only.modelSlots, []);
+    assert.deepEqual(only.prints.get(theme), ids);
+  }
+});

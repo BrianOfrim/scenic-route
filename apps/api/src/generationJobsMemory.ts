@@ -3,7 +3,7 @@ import { AccountUnavailableError, withAccountAccess } from "./accountLifecycle";
 import { randomUUID } from "node:crypto";
 import { getActivity } from "./activities";
 import { buildInitialPoster, type PlannerInput } from "./planner";
-import { generatePoster, modifyPoster, variantPoster, readPosterRecord, PosterError, type GeneratePosterBody, type ModifyPosterBody, type VariantPosterBody } from "./poster";
+import { assertImageModelStyle, generatePoster, modifyPoster, variantPoster, readPosterRecord, PosterError, type GeneratePosterBody, type ModifyPosterBody, type VariantPosterBody } from "./poster";
 import { validateEditAnnotation } from "./refinementAnnotation";
 import { maxImageOutputs, OpenRouterError } from "./openrouter";
 import { resolveReferences } from "./referenceUploads";
@@ -79,6 +79,8 @@ export class GenerationJobQueue {
     for (const input of inputs) {
       if (!input?.generate || !input.plan?.style?.id || !input.plan.referenceBatchId || input.generate.referenceBatchId !== input.plan.referenceBatchId)
         throw new Error("matching uploaded references and a style are required");
+      assertImageModelStyle(input.plan.style.id);
+      assertImageModelStyle(input.generate.styleId);
       const activityId = Number(input.generate.activityId);
       if (!activities.has(activityId)) {
         if (!(await this.work.getActivity(userId, activityId))) throw new Error("activity not found");
@@ -129,6 +131,7 @@ export class GenerationJobQueue {
   private async prepareSaved(userId: string, kind: "modify" | "variant", body: ModifyPosterBody | VariantPosterBody) {
     const source = await (this.work.readPoster ?? readPosterRecord)(userId, body.posterId);
     if (!source) throw new PosterError("image not found", 404);
+    assertImageModelStyle(source.styleId);
     if (!source.spec || !source.prompt?.trim()) throw new PosterError("image is missing prompt data", 502);
     const model = body.model ?? source.model;
     let work: JobWork;

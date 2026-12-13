@@ -1,6 +1,5 @@
 import { PaletteChips } from "./PaletteChips";
-import { ProceduralOptions } from "./procedural/ProceduralPoster";
-import { themes, isTheme, type Palette, type ProceduralExtent, type Theme } from "./procedural/themes";
+import { generationPlan, isTheme, type ProceduralExtent, type Theme } from "./procedural/themes";
 import { noteArrivedPosters } from "../gallery/arrivedPosters";
 import type { GeographyScene } from "../../../api/src/osm/geographyPolicy";
 import { GEOGRAPHY_BUCKETS, GEOGRAPHY_VERSION, automaticGeographyAllowance, loadedGeographyIds, visibleGeographyIds } from "../../../api/src/osm/geographyPolicy";
@@ -135,7 +134,6 @@ import {
   resolveStyleColor,
   showsPalettePicker,
   styleById,
-  stylePlanSlots,
   togglePaletteSelection,
 } from "./styles";
 
@@ -778,24 +776,14 @@ export function PosterPanel({
     if (!remote) return item;
     return { ...item, ...remote, nearRouteM: remote.nearRouteM ?? item.nearRouteM };
   });
-  const [procedural, setProcedural] = useState<Theme | null>(() =>
-    refineFrom?.proceduralLayout && isTheme(refineFrom.styleId) ? refineFrom.styleId : null);
-  const [paletteSelections, setPaletteSelections] = useState<Record<Theme, Palette[]>>(() => {
-    const initial = Object.fromEntries(Object.entries(themes).map(([id, theme]) =>
-      [id, [theme.defaultPalette]])) as Record<Theme, Palette[]>;
-    const palette = refineFrom?.paletteId;
-    if (procedural && palette && Object.hasOwn(themes[procedural].palettes, palette)) initial[procedural] = [palette as Palette];
-    return initial;
-  });
-  const proceduralPalettes = procedural ? paletteSelections[procedural] : [];
-  const proceduralSubmission = useRef<{ key: string; id: string } | null>(null);
+  const printSubmissions = useRef(new Map<Theme, { key: string; id: string }>());
   const [selectionLimit, setSelectionLimit] = useState<number>(MAX_THEME_SELECTIONS);
   useEffect(() => {
     let cancelled = false;
     fetchPosterQuota().then(quota => { if (!cancelled) setSelectionLimit(quota.imageLimits.selections ?? Infinity); }).catch(() => {});
     return () => { cancelled = true; };
   }, []);
-  const selectionLimitMessage = `Choose up to ${selectionLimit} theme/palette combinations.`;
+  const selectionLimitMessage = `Choose up to ${selectionLimit} image-model theme/palette combinations.`;
   const seeded = useMemo(() => editorSeed(refineFrom), [refineFrom]);
   const [selectedChip, setSelectedChip] = useState<{ kind: "area" | "trail" | "poi"; name: string } | null>(null);
   const [context, setContext] = useState<PosterContext | null>(null);
@@ -844,6 +832,8 @@ export function PosterPanel({
   const [paletteIdsByStyle, setPaletteIdsByStyle] = useState<Record<string, string[]>>(
     () => seeded?.paletteIdsByStyle ?? {},
   );
+  const { prints, printCount, modelSlots } = generationPlan(styleIds, paletteIdsByStyle);
+  const needsModel = modelSlots.length > 0;
   const [activeStyleId, setActiveStyleId] = useState(
     () => seeded?.styleIds[0] ?? (refineFrom ? styleIdFromRecord(refineFrom) : DEFAULT_POSTER_STYLE.id),
   );
@@ -1000,9 +990,11 @@ export function PosterPanel({
             setStatIds(restored.statIds);
             setStatUnits(restored.statUnits);
             if (sheetSnap != null) {
-              const keepStyleId = restored.styleIds.find((id) => id !== "custom") ?? "";
+              const keepStyleId = isTheme(refineFrom?.styleId) ? refineFrom.styleId : restored.styleIds.find((id) => id !== "custom") ?? "";
               const keepPalette = keepStyleId
-                ? [restored.paletteIdsByStyle[keepStyleId]?.[0] ?? AUTO_PALETTE_ID]
+                ? [isTheme(keepStyleId) && refineFrom?.paletteId
+                    ? normalizePaletteId(styleById(keepStyleId), refineFrom.paletteId)
+                    : restored.paletteIdsByStyle[keepStyleId]?.[0] ?? AUTO_PALETTE_ID]
                 : [];
               setStyleIds(keepStyleId ? [keepStyleId] : []);
               setPaletteIdsByStyle(keepStyleId ? { [keepStyleId]: keepPalette } : {});
@@ -1657,7 +1649,7 @@ export function PosterPanel({
   );
 
   useEffect(() => {
-    if (croppedLatLng.length < 2 || !groundingBbox) {
+    if (!needsModel || croppedLatLng.length < 2 || !groundingBbox) {
       setSchematicUrl(null);
       setRouteReferenceUrl(null);
       setSatelliteUrl(null);
@@ -1692,10 +1684,10 @@ export function PosterPanel({
       performance.clearMeasures("schematic.render-and-png");
       performance.measure("schematic.render-and-png", { start: renderStart, end: performance.now() });
     }
-  }, [visibleWays, croppedLatLng, croppedRouteBreaks, groundingBbox, posterPois, posterWays, posterAreas, aspectRatio, schematicLayers, showRouteMarkers]);
+  }, [needsModel, visibleWays, croppedLatLng, croppedRouteBreaks, groundingBbox, posterPois, posterWays, posterAreas, aspectRatio, schematicLayers, showRouteMarkers]);
 
   useEffect(() => {
-    if (croppedLatLng.length < 2 || !satelliteBbox || maxRefs < 3) {
+    if (!needsModel || croppedLatLng.length < 2 || !satelliteBbox || maxRefs < 3) {
       satelliteShotRef.current = null;
       setSatelliteShot(null);
       setSatelliteUrl(null);
@@ -1730,11 +1722,11 @@ export function PosterPanel({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [croppedLatLng, satelliteBbox, aspectRatio, maxRefs]);
+  }, [needsModel, croppedLatLng, satelliteBbox, aspectRatio, maxRefs]);
 
   useEffect(() => {
     const shot = satelliteShot;
-    if (!shot || croppedLatLng.length < 2) return;
+    if (!needsModel || !shot || croppedLatLng.length < 2) return;
     let cancelled = false;
     void renderMaskedSatellite(shot, {
       latlng: croppedLatLng,
@@ -1751,9 +1743,10 @@ export function PosterPanel({
     return () => {
       cancelled = true;
     };
-  }, [satelliteShot, satelliteMask, croppedLatLng, croppedRouteBreaks, showRouteMarkers]);
+  }, [needsModel, satelliteShot, satelliteMask, croppedLatLng, croppedRouteBreaks, showRouteMarkers]);
 
   useEffect(() => {
+    if (!needsModel) return;
     const layers = groundingLayers(
       schematicUrl,
       routeReferenceUrl,
@@ -1777,6 +1770,7 @@ export function PosterPanel({
       cancelled = true;
     };
   }, [
+    needsModel,
     schematicUrl,
     routeReferenceUrl,
     satelliteUrl,
@@ -1942,45 +1936,55 @@ export function PosterPanel({
     });
   }
 
-  async function handleProceduralGenerate() {
-    if (!procedural || !geographyScene?.sceneId || geographyIncomplete || !proceduralPalettes.length || generating) return;
+  async function renderPrints(sceneId: string) {
     const extent: ProceduralExtent = (geoScope === "corridor" || geoScope === "ends") && corridorMeters != null
       ? { kind: geoScope, corridorM: corridorMeters }
       : shapeRing ? { kind: "ring", ring: shapeRing } : { kind: "all" };
-    const request = {
-      activityId, sceneId: geographyScene.sceneId, styleId: procedural, palettes: proceduralPalettes, extent,
-      title: statIds.includes("title") ? title : "",
-      subtitle: [subtitle, peopleNames.length ? formatPeople(peopleNames) : ""].filter(Boolean).join(" · "),
-      location: statIds.includes("location") ? location : "",
-      editor: { ...captureCurrentSetup(), styleIds: [procedural], paletteIdsByStyle: { [procedural]: proceduralPalettes } },
-    };
-    const key = JSON.stringify(request);
-    const submissionId = proceduralSubmission.current?.key === key ? proceduralSubmission.current.id : crypto.randomUUID();
-    proceduralSubmission.current = { key, id: submissionId };
+    // The API renders one theme at a time. Keep IDs through partial failures so
+    // retrying a mixed selection reuses any prints that already reached the gallery.
+    for (const [styleId, palettes] of prints) {
+      const request = {
+        activityId, sceneId, styleId, palettes, extent,
+        title: statIds.includes("title") ? title : "",
+        subtitle: [subtitle, peopleNames.length ? formatPeople(peopleNames) : ""].filter(Boolean).join(" · "),
+        location: statIds.includes("location") ? location : "",
+        editor: { ...captureCurrentSetup(), styleIds: [styleId], paletteIdsByStyle: { [styleId]: palettes } },
+      };
+      const key = JSON.stringify(request);
+      const prior = printSubmissions.current.get(styleId);
+      const submissionId = prior?.key === key ? prior.id : crypto.randomUUID();
+      printSubmissions.current.set(styleId, { key, id: submissionId });
+      noteArrivedPosters(await generateProceduralPosters({ ...request, submissionId }));
+    }
+  }
+
+  async function handleGenerate() {
+    if (!geographyScene || geographyIncomplete || !context || generating || !styleIds.length) return;
+    if (needsModel && (!activeImageModelIds.length || !title.trim())) return;
+    if (modelSlots.length > selectionLimit) { setSelectionError(selectionLimitMessage); return; }
     setError(null);
     setGenerating(true);
     try {
-      const posters = await generateProceduralPosters({ ...request, submissionId });
-      proceduralSubmission.current = null;
-      noteArrivedPosters(posters);
+      if (prints.size) {
+        if (!geographyScene.sceneId || croppedLatLng.length < 2) return;
+        await renderPrints(geographyScene.sceneId);
+      }
+      if (needsModel) await submitModelJobs(modelSlots);
+      printSubmissions.current.clear();
       onGenerationStarted?.();
     } catch (error) {
       if (error instanceof ExpiredMapSceneError) {
         automaticScene.current = null;
-        setGeographyResult(current => current?.scene.sceneId === request.sceneId ? null : current);
+        setGeographyResult(current => current?.scene.sceneId === geographyScene.sceneId ? null : current);
         setGeographyRetry(n => n + 1);
       }
-      setError(error instanceof Error ? error.message : "Procedural generation failed.");
+      setError(error instanceof Error ? error.message : "Generation failed.");
     } finally {
       setGenerating(false);
     }
   }
 
-  async function handleGenerate() {
-    if (!geographyScene || geographyIncomplete || !context || !activeImageModelIds.length) return;
-    const slots = stylePlanSlots(styleIds, paletteIdsByStyle);
-    if (!slots.length) return;
-    if (slots.length > selectionLimit) { setSelectionError(selectionLimitMessage); return; }
+  async function submitModelJobs(slots: typeof modelSlots) {
     const tasks = slots.flatMap(slot => activeImageModelIds.map(model => beginGeneration({
       activityId, title: title.trim() || "New image", styleId: slot.styleId, paletteId: slot.paletteId,
       model, variants: variantCount(variants, imageModelFor(model)?.maxImages),
@@ -2005,15 +2009,13 @@ export function PosterPanel({
     tasks.forEach(task => task.setRetry(() => retrying ??= submit()
       .then(() => { tasks.forEach(task => task.dismiss()); })
       .finally(() => { retrying = undefined; })));
-    setGenerating(true);
     try {
       await submit();
       tasks.forEach(task => task.finish());
-      onGenerationStarted?.();
     } catch (error) {
       tasks.forEach(task => task.finish(error));
-      setError(error instanceof Error ? error.message : "Batch submission failed");
-    } finally { setGenerating(false); }
+      throw error;
+    }
   }
 
   async function handleLookup(event: FormEvent) {
@@ -2164,8 +2166,8 @@ export function PosterPanel({
   }
 
   function acceptSelections(nextStyles: string[], nextPalettes: Record<string, string[]>) {
-    if (!canChangeThemeSelections(stylePlanSlots(styleIds, paletteIdsByStyle).length,
-      stylePlanSlots(nextStyles, nextPalettes).length, selectionLimit)) {
+    if (!canChangeThemeSelections(modelSlots.length,
+      generationPlan(nextStyles, nextPalettes).modelSlots.length, selectionLimit)) {
       setSelectionError(selectionLimitMessage);
       return false;
     }
@@ -2177,7 +2179,7 @@ export function PosterPanel({
     const style = styleById(styleId);
     const current = paletteIdsForStyle(style, paletteIdsByStyle[styleId]);
     const selected = togglePaletteSelection(current, paletteId,
-      stylePlanSlots(styleIds, paletteIdsByStyle).length, selectionLimit);
+      modelSlots.length, isTheme(styleId) ? Infinity : selectionLimit);
     if (!selected.length) {
       toggleStyle(styleId);
       return;
@@ -2255,19 +2257,19 @@ export function PosterPanel({
   const croppedKm = trackDistanceM(croppedLatLng, croppedRouteBreaks);
   const busy = generating;
   const geographyIncomplete = geographyPending || Object.keys(geographyLayerErrors).some(id => featureIds.includes(id));
-  const planDisabledHint = geographyIncomplete ? geographyLayerLoading ? "Map layers are loading…" : "A selected map layer could not load. Retry it in Geography." : geographyError ? "Map detail could not load. Open Geography to retry." : !geographyScene ? "Preparing map detail…" : generating
-      ? "Uploading references and submitting the batch…"
-      : !styleIds.length && !title.trim()
-        ? "Select a theme and add a title in Stats before generating."
-        : !styleIds.length
-          ? "Select a theme before generating."
-          : !title.trim()
-            ? "Add a title in Stats before generating."
-            : geographyScene?.completeness === "fallback"
-              ? "Detailed map data is temporarily unavailable; a generalized background will be used."
-              : null;
-  const planSlots = stylePlanSlots(styleIds, paletteIdsByStyle);
-  const generateCount = planSlots.length * activeImageModelIds.reduce((sum, id) => {
+  const needsTrack = prints.size > 0 && croppedLatLng.length < 2;
+  const planDisabledHint = (() => {
+    if (geographyIncomplete) return geographyLayerLoading ? "Map layers are loading…" : "A selected map layer could not load. Retry it in Geography.";
+    if (geographyError) return "Map detail could not load. Open Geography to retry.";
+    if (!geographyScene || (prints.size && !geographyScene.sceneId)) return "Preparing map detail…";
+    if (generating) return null;
+    if (!styleIds.length) return "Select a theme before generating.";
+    if (needsTrack) return "Select a route with at least two points.";
+    if (needsModel && !title.trim()) return "Add a title in Stats before generating.";
+    if (needsModel && !activeImageModelIds.length) return "Waiting for the image model…";
+    return geographyScene.completeness === "fallback" ? "Detailed map data is temporarily unavailable. A generalized background will be used." : null;
+  })();
+  const generateCount = printCount + modelSlots.length * activeImageModelIds.reduce((sum, id) => {
     const maxImages = imageModelFor(id)?.maxImages;
     return sum + variantCount(variants, maxImages);
   }, 0);
@@ -2290,12 +2292,13 @@ export function PosterPanel({
     }} onToggleTheme={toggleStyle} onSelectTheme={toggleStyle} onApplyPalette={applyExamplePalette} />;
   const themeSelection = (
     <>
-      <p>{planSlots.length}/{Number.isFinite(selectionLimit) ? selectionLimit : "unlimited"} theme/palette selections</p>
+      {needsModel && <p>{modelSlots.length}/{Number.isFinite(selectionLimit) ? selectionLimit : "unlimited"} image-model selections</p>}
+      {printCount > 0 && <p className="muted">Bauhaus, Modernist and Minimal use shuffled title layouts and no image credits.</p>}
       <p className="muted">One image will be generated for each theme/palette selection.</p>
-      {planSlots.length === selectionLimit && <p className="muted">
+      {modelSlots.length === selectionLimit && <p className="muted">
         To switch palettes at the limit, choose another palette in a theme with one selected.
       </p>}
-      {(selectionError || planSlots.length > selectionLimit) &&
+      {(selectionError || modelSlots.length > selectionLimit) &&
         <p className="error" role="alert">{selectionError || selectionLimitMessage}</p>}
       <div className="theme-selection-groups">
         {THEME_GROUPS.map((group) => (
@@ -2329,9 +2332,7 @@ export function PosterPanel({
           </div>
         ))}
       </div>
-      {planSlots.length > 1 && <p className="muted">
-        {`${planSlots.length} images — one per theme and palette`}
-      </p>}
+
     </>
   );
   const labelCount = selectedPois.length + selectedNamedWays.length + selectedNamedAreas.length;
@@ -3195,19 +3196,8 @@ export function PosterPanel({
             open
             showTitle={!sheetMode}
             className={workflowPane("themes")}
-            hint={!sheetMode && !procedural ? themeExamples : undefined}
+            hint={!sheetMode ? themeExamples : undefined}
           >
-            <label className="poster-field">Generation method
-              <select value={procedural ?? "model"} onChange={event => setProcedural(isTheme(event.target.value) ? event.target.value : null)}>
-                <option value="model">Image model</option>
-                {Object.entries(themes).map(([id, theme]) => <option key={id} value={id}>Procedural · {theme.label}</option>)}
-              </select>
-            </label>
-            {procedural ? <ProceduralOptions theme={procedural} selected={proceduralPalettes}
-              togglePalette={id => setPaletteSelections(current => {
-                const active = current[procedural];
-                return { ...current, [procedural]: active.includes(id) ? active.filter(p => p !== id) : [...active, id] };
-              })}/> : <>
             {sheetMode && themeExamples}
             {themeSelection}
             {editingCustom && (
@@ -3222,8 +3212,8 @@ export function PosterPanel({
             {styleIds.length > 1 && editingCustom && (
               <p className="muted">Custom uses this prompt; other themes use their presets.</p>
             )}
-            <label className="poster-field">
-              Vibes (optional)
+            {needsModel && <label className="poster-field">
+              {printCount ? "Vibes for image-model themes (optional)" : "Vibes (optional)"}
               <textarea
                 rows={3}
                 value={vibes}
@@ -3232,42 +3222,25 @@ export function PosterPanel({
                 placeholder="Crisp fall day, golden leaves…"
                 onChange={(event) => setVibes(event.target.value)}
               />
-            </label>
+            </label>}
             {sheetMode && !styleIds.length ? <p className="muted">Select a theme to generate</p> : null}
-            </>}
           </PosterSection>
 
         </fieldset>
             <footer className="poster-footer sheet-from-half" aria-label="Generate image">
               {!sheetMode && context.warnings.length ? <p className="muted">{context.warnings.join(" · ")}</p> : null}
               <div className="poster-actions poster-plan-row">
-                {procedural ? <>
-                  <button className="button" type="button"
-                    disabled={busy || geographyIncomplete || !geographyScene?.sceneId || croppedLatLng.length < 2 || !proceduralPalettes.length}
-                    onClick={() => void handleProceduralGenerate()}>
-                    {generating ? "Rendering…" : proceduralPalettes.length > 1
-                      ? `Generate ${proceduralPalettes.length} ${themes[procedural].label} posters` : `Generate ${themes[procedural].label} poster`}
-                  </button>
-                  {(geographyIncomplete || !geographyScene) && <p className="muted">{planDisabledHint}</p>}
-                </> : <>
                 <button
                   className="button"
                   type="button"
-                  disabled={busy || geographyIncomplete || !geographyScene || !title.trim() || !styleIds.length || planSlots.length > selectionLimit}
+                  disabled={busy || geographyIncomplete || !geographyScene || !styleIds.length || needsTrack
+                    || (prints.size > 0 && !geographyScene.sceneId)
+                    || (needsModel && (!title.trim() || !activeImageModelIds.length || modelSlots.length > selectionLimit))}
                   onClick={() => void handleGenerate()}
                 >
-                  {generating
-                    ? "Submitting…"
-                    : sheetMode
-                      ? generateCount > 1 ? `Create ${generateCount} images` : "Create image"
-                      : generateCount > 1
-                        ? planSlots.length > 1
-                          ? `Generate ${planSlots.length} images (${generateCount} variants)`
-                          : `Generate ${generateCount} variants`
-                        : "Generate image"}
+                  {generating ? "Generating…" : `${sheetMode ? "Create" : "Generate"} ${generateCount > 1 ? generateCount + " images" : "image"}`}
                 </button>
                 {planDisabledHint ? <p className="muted">{planDisabledHint}</p> : null}
-                </>}
               </div>
 
             </footer>

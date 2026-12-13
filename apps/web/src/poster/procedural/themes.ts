@@ -2,7 +2,7 @@ import { bauhausFrame, bauhausPalettes, prepareBauhaus } from "./bauhaus";
 import { minimalPaletteNames, minimalPalettes, prepareMinimal } from "./minimal";
 import { palettes, prepareModernist, proceduralPaletteNames } from "./modernist";
 import type { Captions, MapInput } from "./map";
-import { styleById } from "../styles";
+import { styleById, stylePlanSlots } from "../styles";
 
 export const PROCEDURAL_MODEL = "procedural";
 
@@ -26,6 +26,21 @@ export function paletteChoices(theme: Theme) {
   return (Object.keys(themes[theme].palettes) as Palette[]).map(id => ({
     id, label: names[id],
   }));
+}
+
+// Keep palette order within a theme. Each procedural theme gets one server
+// request, while only image-model slots need reference uploads and job credits.
+export function generationPlan(styleIds: string[], selections: Record<string, string[]>) {
+  const slots = stylePlanSlots(styleIds, selections);
+  const prints = new Map<Theme, Palette[]>();
+  const modelSlots = slots.filter(({ styleId, paletteId }) => {
+    if (!isTheme(styleId)) return true;
+    const selected = prints.get(styleId) ?? [];
+    selected.push(paletteId as Palette);
+    prints.set(styleId, selected);
+    return false;
+  });
+  return { prints, modelSlots, printCount: slots.length - modelSlots.length };
 }
 
 function checkedRenderer<P extends Palette>(palettes: Record<P, unknown>, render: (palette: P, captions: Captions) => string, label: string) {

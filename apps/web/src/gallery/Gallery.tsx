@@ -715,6 +715,7 @@ export function Gallery({ onEditSetup, account, tabs, openPosterId = null, onOpe
               renderActions={(image) => {
                 const poster = posters.find((item) => item.posterId === image.id);
                 if (!poster) return null;
+                const procedural = poster.model === PROCEDURAL_MODEL || isTheme(poster.styleId);
                 return (
                   <GalleryActionBar
                     image={image}
@@ -722,8 +723,8 @@ export function Gallery({ onEditSetup, account, tabs, openPosterId = null, onOpe
                     onFavorite={() => void handleFavorite(poster)}
                     onDelete={() => void handleDelete(poster)}
                     svgUrl={poster.svgUrl}
-                    onVariant={poster.model === PROCEDURAL_MODEL ? undefined : () => handleNewVariant(poster)}
-                    onRefine={poster.model === PROCEDURAL_MODEL ? undefined : () => {
+                    onVariant={procedural ? undefined : () => handleNewVariant(poster)}
+                    onRefine={procedural ? undefined : () => {
                       setStudioFrom(poster);
                       setActive(null);
                     }}

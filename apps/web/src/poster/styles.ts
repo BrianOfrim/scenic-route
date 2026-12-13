@@ -1,3 +1,6 @@
+import { minimalPaletteNames, minimalPalettes } from "./procedural/minimal";
+import { palettes, proceduralPaletteNames } from "./procedural/modernist";
+
 export const AUTO_PALETTE_ID = "auto";
 
 /**
@@ -35,6 +38,16 @@ export type PosterStyle = {
   openHint?: string;
 };
 
+// Use the renderer catalog for selectable palettes. Preserve the original
+// color descriptions for legacy setups and prompt previews.
+function printPalettes<T extends string>(
+  inks: Record<T, Record<string, string>>, labels: Record<T, string>, descriptions: Partial<Record<T, string[]>>,
+): StylePalette[] {
+  return (Object.keys(inks) as T[]).map(id => ({
+    id, label: labels[id], colors: descriptions[id] ?? Object.values(inks[id]),
+  }));
+}
+
 export const POSTER_STYLES: PosterStyle[] = [
   {
     id: "swiss",
@@ -44,11 +57,11 @@ export const POSTER_STYLES: PosterStyle[] = [
     palette: ["off-white", "grey", "red"],
     typography: titleFace("huge ultra-bold geometric grotesk title with smaller regular sans for supplied stats only"),
     colorMode: "canonical",
-    palettes: [
-      { id: "red", label: "Red", colors: ["off-white", "grey", "red"] },
-      { id: "process-blue", label: "Process blue", colors: ["off-white", "grey", "process-blue"] },
-      { id: "forest-green", label: "Forest green", colors: ["off-white", "grey", "forest-green"] },
-    ],
+    palettes: printPalettes(minimalPalettes, minimalPaletteNames, {
+      red: ["off-white", "grey", "red"],
+      "process-blue": ["off-white", "grey", "process-blue"],
+      "forest-green": ["off-white", "grey", "forest-green"],
+    }),
   },
   {
     id: "modernist",
@@ -58,11 +71,11 @@ export const POSTER_STYLES: PosterStyle[] = [
     palette: ["mustard", "charcoal", "cream", "terracotta"],
     typography: titleFace("bold mixed-case geometric sans display title with smaller same-face supplied stats"),
     colorMode: "canonical",
-    palettes: [
-      { id: "studio", label: "Studio", colors: ["mustard", "charcoal", "cream", "terracotta"] },
-      { id: "pool", label: "Pool", colors: ["turquoise", "sand", "charcoal"] },
-      { id: "cobalt", label: "Cobalt", colors: ["cobalt", "cream", "vermilion"] },
-    ],
+    palettes: printPalettes(palettes, proceduralPaletteNames, {
+      studio: ["mustard", "charcoal", "cream", "terracotta"],
+      pool: ["turquoise", "sand", "charcoal"],
+      cobalt: ["cobalt", "cream", "vermilion"],
+    }),
   },
   {
     id: "risograph",
