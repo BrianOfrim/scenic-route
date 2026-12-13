@@ -365,8 +365,8 @@ test("procedural variants publish together, preserve geography and support priva
   const results = await batch.json() as { posters: import("./poster").PosterRecord[] };
   assert.deepEqual(results.posters.map(p => p.paletteId), minimal.palettes);
   const layouts = results.posters.map(p => p.proceduralLayout);
-  for (let i = 0; i + 3 <= layouts.length; i += 3) {
-    assert.deepEqual(layouts.slice(i, i + 3).sort(), ["centered-stack", "corner-stack", "wide-headline"]);
+  for (let i = 0; i + 4 <= layouts.length; i += 4) {
+    assert.deepEqual(layouts.slice(i, i + 4).sort(), ["column-grid", "letterspaced", "lower-margin", "quiet-field"]);
   }
   assert.ok(layouts.every((layout, i) => !i || layout !== layouts[i - 1]));
   const replay = await (await submit(alice, minimal)).json() as typeof results;
@@ -379,7 +379,7 @@ test("procedural variants publish together, preserve geography and support priva
     assert.equal(poster.editor?.paletteId, poster.paletteId);
     const download = await request(alice, poster.svgUrl!);
     assert.equal(download.status, 200);
-    assert.match(await download.text(), /font-weight="900"/);
+    assert.match(await download.text(), poster.proceduralLayout === "letterspaced" ? /letter-spacing="12"/ : /font-weight="900"/);
     assert.equal((await request(alice, poster.url)).status, 200);
   }
   assert.equal((await getPosterQuota(alice.id)).used, quota);

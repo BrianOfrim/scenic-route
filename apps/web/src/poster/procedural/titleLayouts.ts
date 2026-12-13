@@ -3,9 +3,21 @@ import type { Theme } from "./themes";
 
 export const titleLayouts = ["wide-headline", "centered-stack", "corner-stack"] as const;
 const bauhausLayouts = [...titleLayouts, "asymmetric", "vertical", "exhibition"] as const;
-export type TitleLayout = typeof bauhausLayouts[number];
+const minimalLayouts = ["column-grid", "lower-margin", "quiet-field", "letterspaced"] as const;
+const modernistLayouts = ["staircase", "orbit", "waterline", "book-jacket"] as const;
+export type PrintLayout = typeof minimalLayouts[number] | typeof modernistLayouts[number];
+export type TitleLayout = typeof bauhausLayouts[number] | PrintLayout;
 export function layoutsFor(theme: Theme): readonly TitleLayout[] {
-  return theme === "bauhaus" ? bauhausLayouts : titleLayouts;
+  return theme === "bauhaus" ? bauhausLayouts : theme === "swiss" ? minimalLayouts : modernistLayouts;
+}
+
+// Keep older explicit requests and CLI flags working outside the shuffle.
+export function supportsLayout(theme: Theme, layout: TitleLayout) {
+  return layoutsFor(theme).includes(layout) || titleLayouts.some(id => id === layout);
+}
+
+export function isPrintLayout(layout: TitleLayout): layout is PrintLayout {
+  return !bauhausLayouts.some(id => id === layout);
 }
 export type TitleBlock = {
   layout: TitleLayout; lines: string[]; size: number; firstBaseline: number; leading: number;

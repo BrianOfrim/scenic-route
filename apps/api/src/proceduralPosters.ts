@@ -1,9 +1,9 @@
-import { measureTitle } from "./proceduralTitle";
-import { createHash, randomUUID } from "node:crypto";
+import { batchLayouts, fitPoster } from "./printLayouts";
+import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { themes, isTheme, preparePoster, PROCEDURAL_MODEL, type Palette, type ProceduralExtent } from "../../web/src/poster/procedural/themes";
 import { titleOnRight } from "../../web/src/poster/procedural/map";
-import { fitTitle, layoutsFor, type TitleLayout, type TitleBlock } from "../../web/src/poster/procedural/titleLayouts";
+import { supportsLayout, type TitleLayout } from "../../web/src/poster/procedural/titleLayouts";
 import { clampCrop, sliceTrackBreaks } from "../../web/src/poster/crop";
 import { getActivity, parseLatLng, parseNumberArray } from "./activities";
 import { query, withTransaction, type SqlClient } from "./db";
@@ -53,7 +53,7 @@ export function parseProceduralRequest(raw: unknown) {
   const { palettes } = themes[styleId];
   if (!Array.isArray(body.palettes) || !body.palettes.length || body.palettes.length > Object.keys(palettes).length
     || !body.palettes.every(palette => typeof palette === "string" && Object.hasOwn(palettes, palette))
-    || (body.layout !== undefined && !layoutsFor(styleId).includes(body.layout as TitleLayout))) throw new PosterError("Choose valid palettes and a title layout.");
+    || (body.layout !== undefined && !supportsLayout(styleId, body.layout as TitleLayout))) throw new PosterError("Choose valid palettes and a title layout.");
   const editor = sanitizePosterEditor(body.editor);
   if (!editor) throw new PosterError("Poster setup is required.");
   return {
@@ -64,25 +64,6 @@ export function parseProceduralRequest(raw: unknown) {
   };
 }
 
-
-// Each submission gets a fresh UUID. Use it to shuffle without changing the
-// result on retries, and exhaust every layout before repeating one.
-function batchLayouts(input: ReturnType<typeof parseProceduralRequest>) {
-  const choices = layoutsFor(input.styleId).filter(layout =>
-    (layout !== "exhibition" || input.subtitle) && (layout !== "vertical" || input.title));
-  const seed = createHash("sha256").update(input.batchId).digest();
-  const remaining: TitleLayout[] = [];
-  let previous: TitleLayout | undefined;
-  return input.palettes.map((_, index) => {
-    if (input.layout) return input.layout;
-    if (!remaining.length) remaining.push(...choices);
-    const available = remaining.filter(layout => layout !== previous);
-    const layout = available[seed[index % seed.length] % available.length];
-    remaining.splice(remaining.indexOf(layout), 1);
-    previous = layout;
-    return layout;
-  });
-}
 
 async function findBatch(userId: string, batchId: string, client?: SqlClient) {
   const rows = await query<{ record: PosterRecord }>(`SELECT record FROM poster_publications
@@ -116,9 +97,9 @@ export async function generateProceduralPosters(userId: string, raw: unknown): P
     const extent = input.extent;
     const clipped = extent.kind === "all" ? ways : clipWaysSoftThenHard(ways, route, extent.kind, extent);
     const layouts = batchLayouts(input);
-    const blocks = new Map<TitleLayout, TitleBlock>();
+    const blocks = new Map<TitleLayout, Awaited<ReturnType<typeof fitPoster>>>();
     for (const layout of new Set(layouts)) {
-      blocks.set(layout, await fitTitle(input.title, layout, layout === "corner-stack" && titleOnRight(route), measureTitle, input.styleId));
+      blocks.set(layout, await fitPoster(input.styleId, layout, input, layout === "corner-stack" && titleOnRight(route)));
     }
     const credit = scene.source === "overpass" ? "© OpenStreetMap contributors" : "Map data · Natural Earth";
     const store = rawPosterStore();
@@ -131,9 +112,8 @@ export async function generateProceduralPosters(userId: string, raw: unknown): P
     const render = preparePoster(input.styleId, { route, breaks, maps: [clipped], markers: input.editor.showRouteMarkers });
     for (const [index, palette] of input.palettes.entries()) {
       const layout = layouts[index];
-      const titleBlock = blocks.get(layout);
       const svg = Buffer.from(render(palette, { title: input.title, subtitle: input.subtitle,
-        location: input.location, credit, titleBlock }));
+        location: input.location, credit, ...blocks.get(layout) }));
       const png = await sharp(svg, { density: 144 }).png().toBuffer();
       const thumb = await encodePosterThumb(png);
       const posterId = newPosterId();

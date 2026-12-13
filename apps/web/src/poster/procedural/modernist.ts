@@ -17,7 +17,7 @@ export const proceduralPaletteNames: Record<Palette, string> = {
 
 // Projection and path serialization are shared across every palette and title layout in a batch.
 export function prepareModernist(input: MapInput) {
-  const { pathsFor, track, markers } = prepareMap(input);
+  const { pathsFor, track, markers, print } = prepareMap(input);
   function layer(keys: string[], ink: keyof typeof palettes.studio, strokeWidth = 0, opacity = 1, studioOpacity = opacity) {
     const content = pathsFor(keys);
     return (palette: Palette) => {
@@ -44,6 +44,7 @@ export function prepareModernist(input: MapInput) {
     for (const [x, y] of markers) {
       elements.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5" stroke="${p.paper}" stroke-width="2" fill="${p.route}"/>`);
     }
+    if (captions.design) return print(captions, p, elements.join(""));
     return composePoster(captions, p, elements.join(""));
   };
 }

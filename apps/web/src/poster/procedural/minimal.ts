@@ -40,7 +40,7 @@ function caption(value: string, x: number, y: number, size: number, tracking = 0
 }
 
 export function prepareMinimal(input: MapInput) {
-  const { pathsFor, track, markers } = prepareMap(input);
+  const { pathsFor, track, markers, print } = prepareMap(input);
   const urban = pathsFor(["urban"]);
   const land = pathsFor(["farmland", "vegetation", "rock", "beaches"]);
   const parks = pathsFor(["forest", "parks", "wetlands", "cemeteries"]);
@@ -52,11 +52,6 @@ export function prepareMinimal(input: MapInput) {
 
   return (palette: MinimalPalette, input: Captions) => {
     const p = minimalPalettes[palette];
-    const block = input.titleBlock;
-    if (!block) throw new Error("Minimal requires a fitted title.");
-    const heading = `<g text-anchor="${block.anchor}">
-${block.lines.map((line, index) => `<text x="${block.x}" y="${block.firstBaseline + index * block.leading}" font-size="${block.size}" font-weight="900" letter-spacing="${-0.035 * block.size}">${escapeText(line)}</text>`).join("")}
-${caption(input.subtitle, block.x, block.subtitleBaseline, 23)}</g>`;
     const map = `<g fill-rule="evenodd">
 <g fill="#888984" opacity="0.05">${urban}</g>
 <g fill="${p.cover}" opacity="0.42">${land}</g>
@@ -69,6 +64,12 @@ ${caption(input.subtitle, block.x, block.subtitleBaseline, 23)}</g>`;
 <g stroke="${p.roads}" opacity="0.62" stroke-width="1.05">${roads}</g>
 <path stroke="${p.route}" stroke-width="5" d="${track}"/></g>
 ${markers.map(([x, y], i) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="6" fill="${i ? p.route : p.paper}" stroke="${i ? p.paper : p.route}" stroke-width="2.5"/>`).join("")}`;
+    if (input.design) return print(input, p, map);
+    const block = input.titleBlock;
+    if (!block) throw new Error("Minimal requires a fitted title.");
+    const heading = `<g text-anchor="${block.anchor}">
+${block.lines.map((line, index) => `<text x="${block.x}" y="${block.firstBaseline + index * block.leading}" font-size="${block.size}" font-weight="900" letter-spacing="${-0.035 * block.size}">${escapeText(line)}</text>`).join("")}
+${caption(input.subtitle, block.x, block.subtitleBaseline, 23)}</g>`;
     return posterSvg(input, p.paper, p.ink, heading, map, caption(input.location, 400, 1158, 16, 0.16));
   };
 }

@@ -1,4 +1,5 @@
-import { measureTitle } from "../apps/api/src/proceduralTitle";
+import { randomUUID } from "node:crypto";
+import { batchLayouts, fitPoster } from "../apps/api/src/printLayouts";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -9,7 +10,7 @@ import type { GeographyScene } from "../apps/api/src/osm/geographyPolicy";
 import { themes, preparePoster, type Palette } from "../apps/web/src/poster/procedural/themes";
 import { routeFrame, titleOnRight } from "../apps/web/src/poster/procedural/map";
 
-import { layoutsFor, fitTitle, type TitleLayout } from "../apps/web/src/poster/procedural/titleLayouts";
+import { layoutsFor, supportsLayout, type TitleLayout } from "../apps/web/src/poster/procedural/titleLayouts";
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: {
   bauhaus: { type: "boolean" }, minimal: { type: "boolean" }, layout: { type: "string" }, help: { type: "boolean" }, palette: { type: "string", default: "all" },
@@ -29,7 +30,7 @@ if (values.help || positionals.length !== 1) {
 const selected = values.palette === "all" ? Object.keys(palettes) : [values.palette!];
 if (!selected.every(name => Object.hasOwn(palettes, name))) throw new Error(`Choose one of ${choices.join(", ")}.`);
 const layouts = values.layout === "all" ? titleLayouts : [values.layout as TitleLayout | undefined];
-if (values.layout && values.layout !== "all" && !titleLayouts.includes(values.layout as TitleLayout)) throw new Error("Unknown title layout.");
+if (values.layout && values.layout !== "all" && !supportsLayout(theme, values.layout as TitleLayout)) throw new Error("Unknown title layout.");
 const file = positionals[0];
 const parsed = parseGpx(await fs.readFile(file, "utf8"));
 const activity = gpxToActivityFields(parsed, path.basename(file));
@@ -59,11 +60,14 @@ await fs.mkdir(dir, { recursive: true });
 // Put a corner title opposite the route’s uppermost concentration.
 const right = layouts.includes("corner-stack") && titleOnRight(activity.latlng);
 const render = preparePoster(theme, { route: activity.latlng, breaks: activity.routeBreaks, maps: scenes.map(s => s.ways) });
+const shuffled = batchLayouts({ styleId: theme, title, subtitle, palettes: selected, batchId: randomUUID() });
+const blocks = new Map<TitleLayout, Awaited<ReturnType<typeof fitPoster>>>();
 for (const layout of layouts) {
-  const treatment = layout ?? (theme === "modernist" ? undefined : "wide-headline");
-  const titleBlock = treatment && await fitTitle(title, treatment, right, measureTitle, theme);
-  for (const name of selected) {
-    const svg = render(name as Palette, { titleBlock, title, subtitle, location,
+  for (const [index, name] of selected.entries()) {
+    const treatment = layout ?? (theme === "bauhaus" ? "wide-headline" : shuffled[index]);
+    if (!blocks.has(treatment)) blocks.set(treatment, await fitPoster(theme, treatment, { title, subtitle, location }, right));
+    const block = blocks.get(treatment);
+    const svg = render(name as Palette, { ...block, title, subtitle, location,
       credit: scenes.some(s => s.source === "overpass") ? "© OpenStreetMap contributors" : scenes.length ? "Map data · Natural Earth" : "" });
     const base = path.join(dir, layout ? name + "-" + layout : name);
     await fs.writeFile(base + ".svg", svg);
