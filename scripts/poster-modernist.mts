@@ -1,22 +1,26 @@
-import { measureTitle } from "../apps/api/src/modernistTitle";
+import { measureTitle } from "../apps/api/src/proceduralTitle";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import sharp from "sharp";
 import { parseGpx, gpxToActivityFields } from "../apps/api/src/gpx";
 import type { GeographyScene } from "../apps/api/src/osm/geographyPolicy";
-import { palettes, prepareModernist, routeFrame, titleOnRight, type Palette } from "../apps/web/src/poster/procedural/modernist";
+import { themes, preparePoster, type Palette } from "../apps/web/src/poster/procedural/themes";
+import { routeFrame, titleOnRight } from "../apps/web/src/poster/procedural/map";
 
 import { titleLayouts, fitTitle, type TitleLayout } from "../apps/web/src/poster/procedural/titleLayouts";
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-  layout: { type: "string" }, help: { type: "boolean" }, palette: { type: "string", default: "all" },
+  minimal: { type: "boolean" }, layout: { type: "string" }, help: { type: "boolean" }, palette: { type: "string", default: "all" },
   title: { type: "string" }, location: { type: "string" }, subtitle: { type: "string" },
   scene: { type: "string" }, out: { type: "string" },
 }});
+const theme = values.minimal ? "swiss" : "modernist";
+const command = values.minimal ? "minimal" : "modernist";
+const { palettes } = themes[theme];
 const choices = ["all", ...Object.keys(palettes)];
 if (values.help || positionals.length !== 1) {
-  console.log(`npm run poster:modernist -- activity.gpx [--palette ${choices.join("|")}] [--layout ${titleLayouts.join("|")}|all] [--title TEXT] [--subtitle TEXT] [--location TEXT] [--scene saved-geography.json] [--out DIRECTORY]`);
+  console.log(`npm run poster:${command} -- activity.gpx [--palette ${choices.join("|")}] [--layout ${titleLayouts.join("|")}|all] [--title TEXT] [--subtitle TEXT] [--location TEXT] [--scene saved-geography.json] [--out DIRECTORY]`);
   process.exit(values.help ? 0 : 1);
 }
 const selected = values.palette === "all" ? Object.keys(palettes) : [values.palette!];
@@ -42,13 +46,14 @@ const [lat, lng] = activity.latlng[Math.floor(activity.latlng.length / 2)];
 const title = values.title ?? activity.name;
 const location = values.location ?? [lat, lng].map((v, i) => Math.abs(v).toFixed(3) + "° " + (i ? (v < 0 ? "W" : "E") : (v < 0 ? "S" : "N"))).join("  ·  ");
 const subtitle = values.subtitle ?? [parsed.startDate?.toISOString().slice(0, 10), (activity.distance / 1000).toFixed(1) + " km"].filter(Boolean).join("  ·  ");
-const dir = values.out ?? path.join("data/posters/modernist", path.parse(file).name);
+const dir = values.out ?? path.join("data/posters", command, path.parse(file).name);
 await fs.mkdir(dir, { recursive: true });
 // Put a corner title opposite the route’s uppermost concentration.
-const right = titleOnRight(activity.latlng);
-const render = prepareModernist({ route: activity.latlng, breaks: activity.routeBreaks, maps: scenes.map(s => s.ways) });
+const right = layouts.includes("corner-stack") && titleOnRight(activity.latlng);
+const render = preparePoster(theme, { route: activity.latlng, breaks: activity.routeBreaks, maps: scenes.map(s => s.ways) });
 for (const layout of layouts) {
-  const titleBlock = layout && await fitTitle(title, layout, right, measureTitle);
+  const treatment = layout ?? (values.minimal ? "wide-headline" : undefined);
+  const titleBlock = treatment && await fitTitle(title, treatment, right, measureTitle, theme);
   for (const name of selected) {
     const svg = render(name as Palette, { titleBlock, title, subtitle, location,
       credit: scenes.some(s => s.source === "overpass") ? "© OpenStreetMap contributors" : scenes.length ? "Map data · Natural Earth" : "" });

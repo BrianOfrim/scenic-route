@@ -1,6 +1,6 @@
 import { PaletteChips } from "./PaletteChips";
 import { ProceduralOptions } from "./procedural/ProceduralPoster";
-import { palettes, type Palette, type ProceduralExtent } from "./procedural/modernist";
+import { themes, isTheme, type Palette, type ProceduralExtent, type Theme } from "./procedural/themes";
 import { noteArrivedPosters } from "../gallery/arrivedPosters";
 import type { TitleLayout } from "./procedural/titleLayouts";
 import type { GeographyScene } from "../../../api/src/osm/geographyPolicy";
@@ -779,11 +779,15 @@ export function PosterPanel({
     if (!remote) return item;
     return { ...item, ...remote, nearRouteM: remote.nearRouteM ?? item.nearRouteM };
   });
-  const [procedural, setProcedural] = useState(Boolean(refineFrom?.proceduralLayout));
-  const [proceduralPalettes, setProceduralPalettes] = useState<Palette[]>(() => {
+  const [procedural, setProcedural] = useState<Theme | null>(() =>
+    refineFrom?.proceduralLayout ? (refineFrom.styleId === "swiss" ? "swiss" : "modernist") : null);
+  const [paletteSelections, setPaletteSelections] = useState<Record<Theme, Palette[]>>(() => {
+    const initial: Record<Theme, Palette[]> = { modernist: [themes.modernist.defaultPalette], swiss: [themes.swiss.defaultPalette] };
     const palette = refineFrom?.paletteId;
-    return [palette && Object.hasOwn(palettes, palette) ? palette as Palette : "studio"];
+    if (procedural && palette && Object.hasOwn(themes[procedural].palettes, palette)) initial[procedural] = [palette as Palette];
+    return initial;
   });
+  const proceduralPalettes = procedural ? paletteSelections[procedural] : [];
   const proceduralSubmission = useRef<{ key: string; id: string } | null>(null);
   const [titleLayout, setTitleLayout] = useState<TitleLayout>(refineFrom?.proceduralLayout ?? "wide-headline");
   const [selectionLimit, setSelectionLimit] = useState<number>(MAX_THEME_SELECTIONS);
@@ -1940,16 +1944,16 @@ export function PosterPanel({
   }
 
   async function handleProceduralGenerate() {
-    if (!geographyScene?.sceneId || geographyIncomplete || !proceduralPalettes.length || generating) return;
+    if (!procedural || !geographyScene?.sceneId || geographyIncomplete || !proceduralPalettes.length || generating) return;
     const extent: ProceduralExtent = (geoScope === "corridor" || geoScope === "ends") && corridorMeters != null
       ? { kind: geoScope, corridorM: corridorMeters }
       : shapeRing ? { kind: "ring", ring: shapeRing } : { kind: "all" };
     const request = {
-      activityId, sceneId: geographyScene.sceneId, palettes: proceduralPalettes, layout: titleLayout, extent,
+      activityId, sceneId: geographyScene.sceneId, styleId: procedural, palettes: proceduralPalettes, layout: titleLayout, extent,
       title: statIds.includes("title") ? title : "",
       subtitle: [subtitle, peopleNames.length ? formatPeople(peopleNames) : ""].filter(Boolean).join(" · "),
       location: statIds.includes("location") ? location : "",
-      editor: { ...captureCurrentSetup(), styleIds: ["modernist"], paletteIdsByStyle: { modernist: proceduralPalettes } },
+      editor: { ...captureCurrentSetup(), styleIds: [procedural], paletteIdsByStyle: { [procedural]: proceduralPalettes } },
     };
     const key = JSON.stringify(request);
     const submissionId = proceduralSubmission.current?.key === key ? proceduralSubmission.current.id : crypto.randomUUID();
@@ -3195,14 +3199,16 @@ export function PosterPanel({
             hint={!sheetMode && !procedural ? themeExamples : undefined}
           >
             <label className="poster-field">Generation method
-              <select value={procedural ? "procedural" : "model"} onChange={event => setProcedural(event.target.value === "procedural")}>
+              <select value={procedural ?? "model"} onChange={event => setProcedural(isTheme(event.target.value) ? event.target.value : null)}>
                 <option value="model">Image model</option>
-                <option value="procedural">Procedural · Modernist</option>
+                {Object.entries(themes).map(([id, theme]) => <option key={id} value={id}>Procedural · {theme.label}</option>)}
               </select>
             </label>
-            {procedural ? <ProceduralOptions selected={proceduralPalettes} layout={titleLayout}
-              togglePalette={id => setProceduralPalettes(current => current.includes(id)
-                ? current.filter(palette => palette !== id) : [...current, id])}
+            {procedural ? <ProceduralOptions theme={procedural} selected={proceduralPalettes} layout={titleLayout}
+              togglePalette={id => setPaletteSelections(current => {
+                const active = current[procedural];
+                return { ...current, [procedural]: active.includes(id) ? active.filter(p => p !== id) : [...active, id] };
+              })}
               setLayout={setTitleLayout}/> : <>
             {sheetMode && themeExamples}
             {themeSelection}
@@ -3242,7 +3248,7 @@ export function PosterPanel({
                     disabled={busy || geographyIncomplete || !geographyScene?.sceneId || croppedLatLng.length < 2 || !proceduralPalettes.length}
                     onClick={() => void handleProceduralGenerate()}>
                     {generating ? "Rendering…" : proceduralPalettes.length > 1
-                      ? `Generate ${proceduralPalettes.length} Modernist posters` : "Generate Modernist poster"}
+                      ? `Generate ${proceduralPalettes.length} ${themes[procedural].label} posters` : `Generate ${themes[procedural].label} poster`}
                   </button>
                   {(geographyIncomplete || !geographyScene) && <p className="muted">{planDisabledHint}</p>}
                 </> : <>

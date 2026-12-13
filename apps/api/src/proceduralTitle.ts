@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { escapeText } from "../../web/src/poster/procedural/modernist";
+import { escapeText } from "../../web/src/poster/procedural/map";
 
 // Sharp rejects strings without any visible glyphs, including zero-width spaces
 // copied into an otherwise empty title. They need no space in the layout.

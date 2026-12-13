@@ -1,4 +1,4 @@
-import type { ProceduralExtent } from "../../web/src/poster/procedural/modernist";
+import type { ProceduralExtent } from "../../web/src/poster/procedural/themes";
 import type { TitleLayout } from "../../web/src/poster/procedural/titleLayouts";
 import { imageAttemptContext } from "./jobContext";
 import { registerStagedRecord } from "./publication";

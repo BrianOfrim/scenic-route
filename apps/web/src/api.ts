@@ -1,4 +1,4 @@
-import type { Palette, ProceduralExtent } from "./poster/procedural/modernist";
+import type { Palette, ProceduralExtent, Theme } from "./poster/procedural/themes";
 import type { TitleLayout } from "./poster/procedural/titleLayouts";
 import { readImportEvents, type ImportProgress, type ImportStatus } from "./importProgress";
 import type { GeographyScene } from "../../api/src/osm/geographyPolicy";
@@ -752,7 +752,7 @@ async function retryPosterJob(id: string) {
 export class ExpiredMapSceneError extends Error {}
 
 export async function generateProceduralPosters(body: {
-  activityId: number; submissionId: string; sceneId: string; palettes: Palette[]; layout: TitleLayout;
+  activityId: number; submissionId: string; sceneId: string; styleId: Theme; palettes: Palette[]; layout: TitleLayout;
   title: string; subtitle: string; location: string; extent: ProceduralExtent; editor: PosterEditorSnapshot;
 }) {
   const response = await apiFetch("/api/poster/procedural", {

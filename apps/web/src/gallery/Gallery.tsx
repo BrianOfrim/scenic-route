@@ -1,4 +1,4 @@
-import { PROCEDURAL_MODEL, proceduralPaletteNames, type Palette } from "../poster/procedural/modernist";
+import { isTheme, paletteChoices, PROCEDURAL_MODEL } from "../poster/procedural/themes";
 import { FavoriteMark } from "./FavoriteMark";
 import { pollPosterJobs } from "../api";
 import { forgetArrivedPoster, getArrivedEpoch, getArrivedPosters, useArrivedEpoch } from "./arrivedPosters";
@@ -26,8 +26,8 @@ type Props = {
 };
 
 function posterPaletteLabel(item: { styleId: string; paletteId?: string; model?: string }) {
-  if (item.model === PROCEDURAL_MODEL && item.paletteId && Object.hasOwn(proceduralPaletteNames, item.paletteId)) {
-    return proceduralPaletteNames[item.paletteId as Palette];
+  if (item.model === PROCEDURAL_MODEL && isTheme(item.styleId)) {
+    return paletteChoices(item.styleId).find(choice => choice.id === item.paletteId)?.label ?? null;
   }
   const style = styleById(item.styleId);
   if (!showsPalettePicker(style)) return null;

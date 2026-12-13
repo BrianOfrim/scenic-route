@@ -1,7 +1,8 @@
-import { measureTitle } from "./modernistTitle";
+import { measureTitle } from "./proceduralTitle";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
-import { palettes, prepareModernist, titleOnRight, PROCEDURAL_MODEL, type Palette, type ProceduralExtent } from "../../web/src/poster/procedural/modernist";
+import { themes, isTheme, preparePoster, PROCEDURAL_MODEL, type Palette, type ProceduralExtent } from "../../web/src/poster/procedural/themes";
+import { titleOnRight } from "../../web/src/poster/procedural/map";
 import { fitTitle, titleLayouts, type TitleLayout } from "../../web/src/poster/procedural/titleLayouts";
 import { clampCrop, sliceTrackBreaks } from "../../web/src/poster/crop";
 import { getActivity, parseLatLng, parseNumberArray } from "./activities";
@@ -14,7 +15,6 @@ import { rawPosterStore } from "./storage";
 import { encodePosterThumb } from "./thumb";
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-const modelName = "Procedural Modernist";
 let rendering = false;
 
 function object(raw: unknown): Record<string, unknown> {
@@ -48,13 +48,16 @@ export function parseProceduralRequest(raw: unknown) {
   if (typeof activityId !== "number" || !Number.isSafeInteger(activityId) || activityId < 1
     || typeof submissionId !== "string" || !UUID.test(submissionId)
     || typeof sceneId !== "string" || !/^[a-f0-9]{64}$/.test(sceneId)) throw new PosterError("Invalid poster activity or geography.");
+  const styleId = body.styleId === undefined ? "modernist" : body.styleId;
+  if (!isTheme(styleId)) throw new PosterError("Unknown procedural theme.");
+  const { palettes } = themes[styleId];
   if (!Array.isArray(body.palettes) || !body.palettes.length || body.palettes.length > Object.keys(palettes).length
     || !body.palettes.every(palette => typeof palette === "string" && Object.hasOwn(palettes, palette))
     || !titleLayouts.includes(body.layout as TitleLayout)) throw new PosterError("Choose valid palettes and a title layout.");
   const editor = sanitizePosterEditor(body.editor);
   if (!editor) throw new PosterError("Poster setup is required.");
   return {
-    activityId, sceneId, batchId: `procedural-${submissionId.toLowerCase()}`,
+    activityId, sceneId, styleId, batchId: `procedural-${submissionId.toLowerCase()}`,
     palettes: [...new Set(body.palettes as Palette[])], layout: body.layout as TitleLayout, editor,
     extent: extentFrom(body.extent),
     title: caption(body.title, 300), subtitle: caption(body.subtitle, 1200), location: caption(body.location, 240),
@@ -93,7 +96,7 @@ export async function generateProceduralPosters(userId: string, raw: unknown): P
     const ways = Object.fromEntries(Object.entries(scene.ways).filter(([id]) => buckets.has(id)));
     const extent = input.extent;
     const clipped = extent.kind === "all" ? ways : clipWaysSoftThenHard(ways, route, extent.kind, extent);
-    const titleBlock = await fitTitle(input.title, input.layout, input.layout === "corner-stack" && titleOnRight(route), measureTitle);
+    const titleBlock = await fitTitle(input.title, input.layout, input.layout === "corner-stack" && titleOnRight(route), measureTitle, input.styleId);
     const credit = scene.source === "overpass" ? "© OpenStreetMap contributors" : "Map data · Natural Earth";
     const store = rawPosterStore();
     const attempt = randomUUID();
@@ -101,7 +104,8 @@ export async function generateProceduralPosters(userId: string, raw: unknown): P
     // The existing attempt sweeper removes abandoned uploads and preserves published prefixes.
     await query("INSERT INTO image_storage_attempts(attempt_id,user_id) VALUES($1,$2)", [attempt, userId]);
     const records: PosterRecord[] = [];
-    const render = prepareModernist({ route, breaks, maps: [clipped], markers: input.editor.showRouteMarkers });
+    const styleName = themes[input.styleId].label;
+    const render = preparePoster(input.styleId, { route, breaks, maps: [clipped], markers: input.editor.showRouteMarkers });
     for (const palette of input.palettes) {
       const svg = Buffer.from(render(palette, { title: input.title, subtitle: input.subtitle,
         location: input.location, credit, titleBlock }));
@@ -111,11 +115,11 @@ export async function generateProceduralPosters(userId: string, raw: unknown): P
       const url = `/api/posters/${posterId}`;
       const record: PosterRecord = {
         posterId, userId, activityId: input.activityId, title: input.title || input.editor.title || activity.name,
-        subtitle: input.subtitle, model: PROCEDURAL_MODEL, modelName, batchId: input.batchId,
-        aspectRatio: "2:3", cost: 0, createdAt: new Date().toISOString(), styleId: "modernist", styleName: "Modernist",
+        subtitle: input.subtitle, model: PROCEDURAL_MODEL, modelName: `Procedural ${styleName}`, batchId: input.batchId,
+        aspectRatio: "2:3", cost: 0, createdAt: new Date().toISOString(), styleId: input.styleId, styleName,
         paletteId: palette, referenceCount: 0, variant: records.length + 1, url: `${url}/image.png`,
         thumbUrl: `${url}/thumb.webp`, proceduralLayout: input.layout, proceduralExtent: extent,
-        svgUrl: `${url}/image.svg`, editor: { ...input.editor, cropStart: lo, cropEnd: hi, paletteId: palette },
+        svgUrl: `${url}/image.svg`, editor: { ...input.editor, styleIds: [input.styleId], paletteIdsByStyle: { [input.styleId]: input.palettes }, cropStart: lo, cropEnd: hi, paletteId: palette },
       };
       await store.put(userId, `${prefix}${posterId}.png`, png, "image/png");
       await store.put(userId, `${prefix}${posterId}.thumb.webp`, thumb, "image/webp");

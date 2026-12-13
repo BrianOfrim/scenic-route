@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { LatLng } from "../../apps/api/src/geo";
-import { measureTitle } from "../../apps/api/src/modernistTitle";
+import { measureTitle } from "../../apps/api/src/proceduralTitle";
 import { fitTitle } from "../../apps/web/src/poster/procedural/titleLayouts";
-import { palettes, prepareModernist, routeFrame, renderModernist, type Palette } from "../../apps/web/src/poster/procedural/modernist";
+import { routeFrame } from "../../apps/web/src/poster/procedural/map";
+import { palettes, prepareModernist, renderModernist, type Palette } from "../../apps/web/src/poster/procedural/modernist";
 
 test("fits a dateline crossing with two small geography requests", () => {
   const route: LatLng[] = [[65, 179.99], [65, -179.99]];

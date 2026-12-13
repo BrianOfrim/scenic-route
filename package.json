@@ -38,6 +38,7 @@
     "jobs:drain": "tsx scripts/image-jobs.mts drain",
     "jobs:control": "tsx scripts/image-jobs.mts",
     "jobs:reconcile": "tsx scripts/image-jobs.mts reconcile",
+    "poster:minimal": "node --import tsx scripts/poster-modernist.mts --minimal",
     "poster:modernist": "node --import tsx scripts/poster-modernist.mts"
   },
   "devDependencies": {

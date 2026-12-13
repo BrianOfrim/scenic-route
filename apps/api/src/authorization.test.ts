@@ -354,6 +354,25 @@ test("procedural variants publish together, preserve geography and support priva
   const retried = await (await submit(alice)).json() as { posters: typeof posters };
   assert.deepEqual(retried.posters.map(p => p.posterId), posters.map(p => p.posterId));
   assert.equal((await getPosterQuota(alice.id)).used, quota);
+  const minimal = { ...body, submissionId: randomUUID(), styleId: "swiss", layout: "wide-headline",
+    palettes: ["red", "process-blue", "forest-green"] };
+  assert.equal((await submit(alice, { ...minimal, palettes: ["studio"] })).status, 400);
+  assert.equal((await submit(alice, { ...minimal, styleId: "unknown" })).status, 400);
+  const batch = await submit(alice, minimal);
+  assert.equal(batch.status, 201, await batch.clone().text());
+  const results = await batch.json() as { posters: import("./poster").PosterRecord[] };
+  assert.deepEqual(results.posters.map(p => p.paletteId), minimal.palettes);
+  for (const poster of results.posters) {
+    assert.equal(poster.styleId, "swiss");
+    assert.equal(poster.modelName, "Procedural Minimal");
+    assert.deepEqual(poster.editor?.styleIds, ["swiss"]);
+    assert.equal(poster.editor?.paletteId, poster.paletteId);
+    const download = await request(alice, poster.svgUrl!);
+    assert.equal(download.status, 200);
+    assert.match(await download.text(), /font-weight="900"/);
+    assert.equal((await request(alice, poster.url)).status, 200);
+  }
+  assert.equal((await getPosterQuota(alice.id)).used, quota);
   const outsideExtent = await submit(alice, { ...body, submissionId: randomUUID(), palettes: ["studio"],
     extent: { kind: "ring", ring: [[-114, 52], [-114.01, 52], [-114, 52.01]] },
   });

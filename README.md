@@ -194,11 +194,19 @@ Routine deployment and rollback: [operations](docs/runbooks/operations.md). Job 
 
 The [LLM judge and manual evaluation tools](docs/poster-judge.md) compare saved posters with their references, collect human ratings, review disagreements, annotate teaching examples and compare rubric/few-shot experiments. They run separately from the app; generated images, ratings and reports stay outside version control.
 
-### Procedural Modernist posters
+### Procedural Minimal and Modernist posters
 
-In the composer, choose **Procedural · Modernist** under **Themes → Generation method**. The server uses the activity's crop, the saved geography scene, the selected layers and extent, and the chosen title layout to create one poster per palette. The gallery receives the full batch together, with PNG and SVG downloads and the saved editor setup. The renderer runs one batch at a time per API process and returns a retryable busy response when occupied. It uses no image-model calls or generation credits.
+In the composer, choose **Procedural · Minimal** or **Procedural · Modernist** under **Themes → Generation method**. The server uses the activity's crop, the saved geography scene, the selected layers and extent, and the chosen title layout to create one poster per palette. The gallery receives the full batch together, with PNG and SVG downloads and the saved editor setup. The renderer runs one batch at a time per API process and returns a retryable busy response when occupied. It uses no image-model calls or generation credits.
 
-Render a GPS activity as a 2:3 vector print with a separate title block, map and location footer. The original palettes are Studio, Pool and Cobalt. Four additional presets adapt Modernist color relationships to the same map layers. The digital inks are interpretive choices.
+Both themes render a GPS activity as a 2:3 vector print with a separate title block, map and location footer.
+
+**Minimal** uses the existing Swiss theme palettes, hairline roads, pale map fills and a single accent route. Its default wide headline is left-aligned. Run all three palettes with the command below, or add `--palette red`, `--palette process-blue` or `--palette forest-green`.
+
+```sh
+npm run poster:minimal -- path/to/activity.gpx --location "City · Region" --out ./prints
+```
+
+**Modernist** uses flat silhouettes. The original palettes are Studio, Pool and Cobalt. Four additional presets adapt Modernist color relationships to the same map layers. The digital inks are interpretive choices.
 
 - `de-stijl` gives water the blue plane, parks the yellow and the track the red, with black street lines on ivory. [Mondrian, *Composition in Red, Blue, and Yellow*, MoMA](https://www.moma.org/collection/works/80160)
 - `ember` pairs peach paper with burnt-orange water and a deep red-orange route. Yellow marks parkland. [Albers, *Homage to the Square: “Yes”*, National Gallery of Art](https://www.nga.gov/artworks/195048-homage-square-yes)
