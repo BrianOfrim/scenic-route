@@ -6,9 +6,12 @@ import { paletteChoices, preparePoster } from "../../apps/web/src/poster/procedu
 import { fitTitle, titleLayouts } from "../../apps/web/src/poster/procedural/titleLayouts";
 import { styleById } from "../../apps/web/src/poster/styles";
 
-test("Minimal uses the Swiss palette catalog and preserves breaks and marker preferences", async () => {
+test("Minimal extends the Swiss palette catalog and preserves breaks and marker preferences", async () => {
   const choices = paletteChoices("swiss");
-  assert.deepEqual(choices, styleById("swiss").palettes!.map(({ id, label }) => ({ id, label })));
+  assert.deepEqual(choices.slice(0, 3), styleById("swiss").palettes!.map(({ id, label }) => ({ id, label })));
+  assert.deepEqual(choices.slice(3).map(choice => choice.label), [
+    "International Orange", "Burgundy", "Ultramarine", "Monochrome", "Midnight", "Kraft", "Glacier",
+  ]);
   const render = preparePoster("swiss", { route: [[1, 1], [2, 2], [3, 2], [3, 3]],
     breaks: [2], maps: [], markers: false });
   const title = "Seaside & City";
@@ -24,7 +27,11 @@ test("Minimal uses the Swiss palette catalog and preserves breaks and marker pre
     assert.ok(route);
     strokes.add(route[1]);
   }
-  assert.equal(strokes.size, 3);
+  assert.equal(strokes.size, choices.length);
+  const midnight = render("midnight", input);
+  assert.match(midnight, /fill="#191c20"/);
+  assert.match(midnight, /fill="#f4f1e8"/);
+  assert.match(midnight, /stroke="#b0b8bf"/);
   assert.throws(() => render("studio", input), /Invalid Minimal palette/);
 });
 

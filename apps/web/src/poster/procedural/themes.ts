@@ -1,7 +1,7 @@
-import { minimalPalettes, prepareMinimal } from "./minimal";
+import { minimalPaletteNames, minimalPalettes, prepareMinimal } from "./minimal";
 import { palettes, prepareModernist, proceduralPaletteNames } from "./modernist";
 import type { Captions, MapInput } from "./map";
-import { paletteChoiceLabel, styleById } from "../styles";
+import { styleById } from "../styles";
 
 export const PROCEDURAL_MODEL = "procedural";
 
@@ -20,9 +20,9 @@ export function isTheme(value: unknown): value is Theme {
 }
 
 export function paletteChoices(theme: Theme) {
-  const names: Record<string, string> = theme === "modernist" ? proceduralPaletteNames : {};
+  const names: Record<string, string> = theme === "modernist" ? proceduralPaletteNames : minimalPaletteNames;
   return (Object.keys(themes[theme].palettes) as Palette[]).map(id => ({
-    id, label: names[id] ?? paletteChoiceLabel(styleById(theme), id),
+    id, label: names[id],
   }));
 }
 

@@ -355,7 +355,8 @@ test("procedural variants publish together, preserve geography and support priva
   assert.deepEqual(retried.posters.map(p => p.posterId), posters.map(p => p.posterId));
   assert.equal((await getPosterQuota(alice.id)).used, quota);
   const minimal = { ...body, submissionId: randomUUID(), styleId: "swiss", layout: "wide-headline",
-    palettes: ["red", "process-blue", "forest-green"] };
+    palettes: ["red", "process-blue", "forest-green", "international-orange", "burgundy", "ultramarine",
+      "monochrome", "midnight", "kraft", "glacier"] };
   assert.equal((await submit(alice, { ...minimal, palettes: ["studio"] })).status, 400);
   assert.equal((await submit(alice, { ...minimal, styleId: "unknown" })).status, 400);
   const batch = await submit(alice, minimal);

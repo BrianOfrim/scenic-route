@@ -200,7 +200,7 @@ In the composer, choose **Procedural · Minimal** or **Procedural · Modernist**
 
 Both themes render a GPS activity as a 2:3 vector print with a separate title block, map and location footer.
 
-**Minimal** uses the existing Swiss theme palettes, hairline roads, pale map fills and a single accent route. Its default wide headline is left-aligned. Run all three palettes with the command below, or add `--palette red`, `--palette process-blue` or `--palette forest-green`.
+**Minimal** uses hairline roads, muted map fills and a single accent route. Its default wide headline is left-aligned. The command below renders all ten palettes. For one print, use `--palette` with `red`, `process-blue`, `forest-green`, `international-orange`, `burgundy`, `ultramarine`, `monochrome`, `midnight`, `kraft` or `glacier`.
 
 ```sh
 npm run poster:minimal -- path/to/activity.gpx --location "City · Region" --out ./prints
