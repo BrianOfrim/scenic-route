@@ -200,7 +200,7 @@ Choose **Bauhaus**, **Minimal** or **Modernist** in the regular Themes picker. T
 
 All three themes render a GPS activity as a 2:3 vector print with a separate title block, map and location footer.
 
-**Bauhaus** uses the Primary palette with yellow land, blue water and a red route. The map spans the sheet between black bars. Lowercase Latin titles use geometric SVG paths. Names with accents, numbers or other scripts use system sans-serif text.
+**Bauhaus** defaults to Primary with yellow land, blue water and a red route. Bayer uses off-white land and black water. Dessau pairs concrete grey with cobalt blue. The map spans the sheet between black bars. Lowercase Latin titles use geometric SVG paths. Names with accents, numbers or other scripts use system sans-serif text.
 
 ```sh
 npm run poster:bauhaus -- path/to/activity.gpx --location "City · Region" --out ./prints

@@ -45,6 +45,28 @@
   },
   {
     "styleId": "bauhaus",
+    "paletteId": "bayer",
+    "image": "/theme-examples/martin-goodman/bauhaus-bayer.webp",
+    "thumbnail": "/theme-examples/martin-goodman/bauhaus-bayer-thumb.webp",
+    "accent": [
+      255,
+      0,
+      0
+    ]
+  },
+  {
+    "styleId": "bauhaus",
+    "paletteId": "dessau",
+    "image": "/theme-examples/martin-goodman/bauhaus-dessau.webp",
+    "thumbnail": "/theme-examples/martin-goodman/bauhaus-dessau-thumb.webp",
+    "accent": [
+      21,
+      65,
+      225
+    ]
+  },
+  {
+    "styleId": "bauhaus",
     "paletteId": "primary",
     "image": "/theme-examples/martin-goodman/bauhaus-primary.webp",
     "thumbnail": "/theme-examples/martin-goodman/bauhaus-primary-thumb.webp",

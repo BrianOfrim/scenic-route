@@ -383,16 +383,18 @@ test("procedural variants publish together, preserve geography and support priva
     assert.equal((await request(alice, poster.url)).status, 200);
   }
   assert.equal((await getPosterQuota(alice.id)).used, quota);
-  const bauhaus = { ...body, submissionId: randomUUID(), styleId: "bauhaus", title: "River Ride", palettes: ["primary"] };
+  const bauhaus = { ...body, submissionId: randomUUID(), styleId: "bauhaus", title: "River Ride", palettes: ["primary", "bayer", "dessau"] };
   assert.equal((await submit(alice, { ...bauhaus, palettes: ["red"] })).status, 400);
   const print = await submit(alice, bauhaus);
   assert.equal(print.status, 201, await print.clone().text());
-  const { posters: [poster] } = await print.json() as { posters: import("./poster").PosterRecord[] };
+  const { posters: prints } = await print.json() as { posters: import("./poster").PosterRecord[] };
+  assert.deepEqual(prints.map(item => item.paletteId), bauhaus.palettes);
+  const [poster] = prints;
   assert.equal(poster.modelName, "Procedural Bauhaus");
   assert.equal(poster.styleId, "bauhaus");
   assert.equal(poster.paletteId, "primary");
   assert.equal(poster.proceduralLayout, "centered-stack");
-  assert.deepEqual(poster.editor?.paletteIdsByStyle, { bauhaus: ["primary"] });
+  assert.deepEqual(poster.editor?.paletteIdsByStyle, { bauhaus: bauhaus.palettes });
   assert.match(await (await request(alice, poster.svgUrl!)).text(), /aria-label="river"/);
   assert.equal((await request(alice, poster.url)).status, 200);
   assert.equal((await getPosterQuota(alice.id)).used, quota);

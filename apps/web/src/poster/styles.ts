@@ -1,3 +1,4 @@
+import { bauhausPaletteNames, bauhausPalettes } from "./procedural/bauhaus";
 import { minimalPaletteNames, minimalPalettes } from "./procedural/minimal";
 import { palettes, proceduralPaletteNames } from "./procedural/modernist";
 
@@ -173,9 +174,9 @@ export const POSTER_STYLES: PosterStyle[] = [
     palette: ["red", "yellow", "blue", "black", "white"],
     typography: titleFace("lowercase geometric universal sans with smaller same-face supplied stats"),
     colorMode: "canonical",
-    palettes: [
-      { id: "primary", label: "Primary", colors: ["red", "yellow", "blue", "black", "white"] },
-    ],
+    palettes: printPalettes(bauhausPalettes, bauhausPaletteNames, {
+      primary: ["red", "yellow", "blue", "black", "white"],
+    }),
   },
   {
     id: "middle-earth",

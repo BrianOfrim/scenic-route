@@ -1,4 +1,4 @@
-import { bauhausFrame, bauhausPalettes, prepareBauhaus } from "./bauhaus";
+import { bauhausFrame, bauhausPaletteNames, bauhausPalettes, prepareBauhaus } from "./bauhaus";
 import { minimalPaletteNames, minimalPalettes, prepareMinimal } from "./minimal";
 import { palettes, prepareModernist, proceduralPaletteNames } from "./modernist";
 import type { Captions, MapInput } from "./map";
@@ -10,7 +10,7 @@ export type ProceduralExtent = { kind: "all" } | { kind: "corridor" | "ends"; co
   | { kind: "ring"; ring: [number, number][] };
 
 export const themes = {
-  bauhaus: { label: styleById("bauhaus").label, palettes: bauhausPalettes, defaultPalette: "primary", names: { primary: "Primary" }, frame: bauhausFrame },
+  bauhaus: { label: styleById("bauhaus").label, palettes: bauhausPalettes, defaultPalette: "primary", names: bauhausPaletteNames, frame: bauhausFrame },
   modernist: { label: styleById("modernist").label, palettes, defaultPalette: "studio", names: proceduralPaletteNames, frame: undefined },
   swiss: { label: styleById("swiss").label, palettes: minimalPalettes, defaultPalette: "red", names: minimalPaletteNames, frame: undefined },
 } as const;
