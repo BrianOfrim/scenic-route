@@ -1,24 +1,22 @@
 import type { Feature, FeatureCollection, Geometry } from "geojson";
-import { getActivity, parseLatLng, parseNumberArray } from "../activities";
+import { getActivity } from "../activities";
+import { posterTrack } from "../posterTrack";
 import {
   bboxDiagonal,
   bboxFromLatLng,
   bboxToCorners,
   bearingWord,
   centroid,
-  findStopIndexes,
   isLoop,
   nearestOnRoute,
   padBbox,
   padMeters,
   remapRouteSpans,
   schematicXY,
-  simplifyTrack,
   type BBox,
   type LatLng,
 } from "../geo";
 import { formatDate, formatDuration, formatElevation, formatKm, formatSpeed } from "../format";
-import { remapTrackBreaks } from "../trackSegments";
 import { KIND_WEIGHTS, nearRouteMForKind, resolveFeatures, type FeatureDef } from "./catalog";
 import { corridorForRoute } from "./corridor";
 import { clipGeometryToFrame, clipWaysToQueryFrame, queryFrameExpandM } from "./geoExtent";
@@ -166,11 +164,8 @@ export async function loadRouteFeatures(
   }
   const row = await getActivity(userId, activityId);
   if (!row) throw new Error(`activity ${activityId} not found`);
-  const latlng = parseLatLng(row.latlng);
+  const { latlng, routeBreaks, stops, simplified } = posterTrack(row);
   if (latlng.length < 2) throw new Error(`activity ${activityId} has no GPS track`);
-  const routeBreaks = parseNumberArray(row.route_breaks ?? null);
-  const stops = findStopIndexes(latlng, parseNumberArray(row.time), parseNumberArray(row.velocity));
-  const simplified = simplifyTrack(latlng, 1200, [...stops, ...routeBreaks, ...routeBreaks.map((index) => index - 1)]);
 
   const features = resolveFeatures(featureIds, nearRouteM);
   const trackBbox = bboxFromLatLng(latlng);
@@ -257,8 +252,8 @@ export async function loadRouteFeatures(
     },
     bbox: bboxToCorners(padded),
     latlng: simplified.points,
-    routeBreaks: remapTrackBreaks(routeBreaks, simplified.indexes),
-    stops: stops.map((index) => simplified.indexes.indexOf(index)).filter((index) => index >= 0),
+    routeBreaks,
+    stops,
     ways,
     namedWays: frameNamedWays(
       collectNamedWays(namedWaysFc, latlng, padded, "osm", namedWayFeatures).map((way) => ({

@@ -127,7 +127,7 @@ test("Swiss prompt locks the GPT-inspired type hierarchy without locking palette
   assert.doesNotMatch(swiss.prompt, /off-white paper|hairline grey|accent-color/i);
 });
 
-test("Bauhaus keeps elementary forms, Bayer type, and only the Primary palette", () => {
+test("Bauhaus keeps elementary forms, Bayer type, and three canonical palettes", () => {
   const bauhaus = styleById("bauhaus");
   assert.match(bauhaus.prompt, /flat color fills preserving their supplied outlines/i);
   assert.match(bauhaus.prompt, /Herbert Bayer/i);
@@ -137,8 +137,11 @@ test("Bauhaus keeps elementary forms, Bayer type, and only the Primary palette",
   assert.equal(auto.openPalette, false);
   assert.deepEqual(auto.palette, ["red", "yellow", "blue", "black", "white"]);
   assert.doesNotMatch(auto.prompt, /\bred\b|\byellow\b|\bblue\b/i);
-  assert.deepEqual(paletteChoices(bauhaus).map(palette => palette.id), ["primary"]);
-  for (const retired of ["exhibition", "dessau", "red-circle"]) {
+  assert.equal(showsPalettePicker(bauhaus), true);
+  const ids = ["primary", "bayer", "dessau"];
+  assert.deepEqual(paletteChoices(bauhaus).map(palette => palette.id), ids);
+  assert.deepEqual(paletteIdsForStyle(bauhaus, ids), ids);
+  for (const retired of ["exhibition", "weimar", "red-circle"]) {
     assert.deepEqual(resolveStyleColor(bauhaus, retired).palette, bauhaus.palette);
     assert.deepEqual(paletteIdsForStyle(bauhaus, [retired]), ["primary"]);
   }
@@ -203,7 +206,7 @@ test("themes default to their signature palettes", () => {
 });
 
 test("single-palette themes select directly while retaining their named generation palette", () => {
-  for (const [id, palette] of [["bauhaus", "primary"], ["art-nouveau", "mucha-spring"]]) {
+  for (const [id, palette] of [["art-nouveau", "mucha-spring"]]) {
     const style = styleById(id);
     assert.equal(showsPalettePicker(style), false);
     assert.deepEqual(paletteIdsForStyle(style), [palette]);

@@ -1,3 +1,4 @@
+import { isTheme, paletteChoices, PROCEDURAL_MODEL } from "../poster/procedural/themes";
 import { FavoriteMark } from "./FavoriteMark";
 import { pollPosterJobs } from "../api";
 import { forgetArrivedPoster, getArrivedEpoch, getArrivedPosters, useArrivedEpoch } from "./arrivedPosters";
@@ -24,7 +25,10 @@ type Props = {
   onOpenPosterHandled?: () => void;
 };
 
-function posterPaletteLabel(item: { styleId: string; paletteId?: string }) {
+function posterPaletteLabel(item: { styleId: string; paletteId?: string; model?: string }) {
+  if (item.model === PROCEDURAL_MODEL && isTheme(item.styleId)) {
+    return paletteChoices(item.styleId).find(choice => choice.id === item.paletteId)?.label ?? null;
+  }
   const style = styleById(item.styleId);
   if (!showsPalettePicker(style)) return null;
   return paletteChoiceLabel(style, item.paletteId ?? AUTO_PALETTE_ID);
@@ -711,14 +715,16 @@ export function Gallery({ onEditSetup, account, tabs, openPosterId = null, onOpe
               renderActions={(image) => {
                 const poster = posters.find((item) => item.posterId === image.id);
                 if (!poster) return null;
+                const procedural = poster.model === PROCEDURAL_MODEL || isTheme(poster.styleId);
                 return (
                   <GalleryActionBar
                     image={image}
                     favorited={Boolean(poster.favorited)}
                     onFavorite={() => void handleFavorite(poster)}
                     onDelete={() => void handleDelete(poster)}
-                    onVariant={() => handleNewVariant(poster)}
-                    onRefine={() => {
+                    svgUrl={poster.svgUrl}
+                    onVariant={procedural ? undefined : () => handleNewVariant(poster)}
+                    onRefine={procedural ? undefined : () => {
                       setStudioFrom(poster);
                       setActive(null);
                     }}

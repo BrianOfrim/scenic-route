@@ -1,4 +1,4 @@
-import { getActivity, parseLatLng } from "../activities";
+import { getActivity, activityTrack } from "../activities";
 import {
   bboxDiagonal,
   bboxFromLatLng,
@@ -42,7 +42,7 @@ export async function lookupLandmark(
 
   const row = await getActivity(userId, activityId);
   if (!row) throw new Error(`activity ${activityId} not found`);
-  const latlng = body.latlng?.length ? body.latlng : parseLatLng(row.latlng);
+  const latlng = body.latlng?.length ? body.latlng : activityTrack(row).latlng;
   if (latlng.length < 2) throw new Error("need a GPS track to rank landmarks");
 
   const trackBbox = bboxFromLatLng(latlng);

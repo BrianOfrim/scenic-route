@@ -590,3 +590,15 @@ test("saved jobs validate before admission, retain failed edits for retry, and r
   assert.deepEqual(queue.list("owner"), []);
   scheduler.reserveJobs("owner", 1);
 });
+
+test("procedural themes cannot enter the image-model queue through either style field", async () => {
+  for (const styleId of ["bauhaus", "modernist", "swiss"]) {
+    for (const field of ["plan", "generate"]) {
+      const { queue, input } = setup();
+      if (field === "plan") input.plan.style.id = styleId;
+      else input.generate.styleId = styleId;
+      await assert.rejects(queue.submit("owner", { submissionId: "print", jobs: [input] }), /renders procedurally/);
+      assert.deepEqual(queue.list("owner"), []);
+    }
+  }
+});

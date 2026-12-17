@@ -1,3 +1,5 @@
+import { generateProceduralPosters } from "./proceduralPosters";
+import { readPosterSvg } from "./poster";
 import { generationWorkerStatus, JobConflictError } from "./durableJobs";
 import { logger } from "./logger";
 import { backfillPosterIndex } from "./publication";
@@ -25,14 +27,14 @@ config({ path: path.join(REPO_ROOT, ".env") });
 
 import {
   activityToFeatureCollection,
+  activityTrack,
   deleteImportedByIds,
   getActivity,
   listActivities,
   listSportTypes,
   toActivitySummary,
-  parseNumberArray,
-  parseLatLng,
 } from "./activities";
+import { posterTrack } from "./posterTrack";
 import { databaseUrlSource, initDb, queryOne } from "./db";
 import { sealImportedIdFloors } from "./importedIds";
 import { purgeLegacyApiData } from "./fileFirstMigration";
@@ -196,11 +198,12 @@ app.get("/api/activities/:id", async (c) => {
   const id = Number(c.req.param("id"));
   const row = await getActivity(currentUserId(c), id);
   if (!row) return c.json({ error: "not found" }, 404);
+  const track = activityTrack(row);
   return c.json({
     activity: toActivitySummary(row),
-    track: activityToFeatureCollection(row),
-    latlng: row.latlng ? JSON.parse(row.latlng) : [],
-    routeBreaks: parseNumberArray(row.route_breaks ?? null),
+    track: activityToFeatureCollection(row, track),
+    latlng: track.latlng,
+    routeBreaks: track.routeBreaks,
   });
 });
 
@@ -227,7 +230,7 @@ app.get("/api/poster/location/:activityId", async (c) => {
   try {
     const activity = await getActivity(currentUserId(c), Number(c.req.param("activityId")));
     if (!activity) return c.json({ error: "not found" }, 404);
-    const track = parseLatLng(activity.latlng);
+    const track = posterTrack(activity).simplified.points;
     const start = Number(c.req.query("start") ?? 0);
     const end = Number(c.req.query("end") ?? track.length - 1);
     if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end >= track.length) {
@@ -279,6 +282,15 @@ app.post("/api/poster/references", async (c) => {
   try {
     const body = await c.req.json();
     return c.json(await uploadReferences(currentUserId(c), body.references));
+  } catch (error) {
+    return fail(c, error);
+  }
+});
+
+app.post("/api/poster/procedural", bodyLimit({ maxSize: 256 * 1024 }), async c => {
+  try {
+    const body = await c.req.json().catch(() => null);
+    return c.json({ posters: await generateProceduralPosters(currentUserId(c), body) }, 201);
   } catch (error) {
     return fail(c, error);
   }
@@ -383,6 +395,20 @@ app.get("/api/posters/:id", async (c) => {
 app.get("/api/posters/:id/image.png", async (c) => {
   try {
     return png(await readPosterPng(currentUserId(c), c.req.param("id")));
+  } catch (error) {
+    return fail(c, error);
+  }
+});
+
+app.get("/api/posters/:id/image.svg", async c => {
+  try {
+    const svg = await readPosterSvg(currentUserId(c), c.req.param("id"));
+    return c.body(new Uint8Array(svg), 200, {
+      "Content-Type": "image/svg+xml",
+      "Content-Disposition": "attachment",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+      "Cache-Control": "private, no-store",
+    });
   } catch (error) {
     return fail(c, error);
   }

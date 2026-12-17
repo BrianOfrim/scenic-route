@@ -128,3 +128,18 @@ test("mapSport and nameFromFilename cover common exports", () => {
   assert.equal(nameFromFilename("12927088301.gpx.gz"), "12927088301");
   assert.equal(nameFromFilename(".gpx"), "Imported ride");
 });
+
+test("isolated GPS jumps do not inflate imported distance, speeds or bounds", () => {
+  const parsed = parseGpx(STRAVA_GPX);
+  const points = parsed.points.map((p, i) => ({
+    ...p, lat: i === 1 ? 53.65 : 53.54 + i * 0.0001, time: new Date(i * 2000),
+  }));
+  const fields = gpxToActivityFields({ ...parsed, points, segments: [points] });
+  assert.ok(fields.distance > 22 && fields.distance < 23);
+  assert.ok(fields.maxSpeed! < 6 && fields.averageSpeed! < 6);
+  assert.equal(fields.movingTime, 4);
+  assert.equal(fields.bbox[3], points[2].lat);
+  assert.equal(fields.latlng[1][0], 53.65, "keep the original GPS fixes");
+  assert.deepEqual(fields.time, [0, 2, 4]);
+  assert.deepEqual(fields.altitude, [670, 676.4, 674]);
+});

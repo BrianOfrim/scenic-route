@@ -45,13 +45,35 @@
   },
   {
     "styleId": "bauhaus",
+    "paletteId": "bayer",
+    "image": "/theme-examples/martin-goodman/bauhaus-bayer.webp",
+    "thumbnail": "/theme-examples/martin-goodman/bauhaus-bayer-thumb.webp",
+    "accent": [
+      255,
+      0,
+      0
+    ]
+  },
+  {
+    "styleId": "bauhaus",
+    "paletteId": "dessau",
+    "image": "/theme-examples/martin-goodman/bauhaus-dessau.webp",
+    "thumbnail": "/theme-examples/martin-goodman/bauhaus-dessau-thumb.webp",
+    "accent": [
+      21,
+      65,
+      225
+    ]
+  },
+  {
+    "styleId": "bauhaus",
     "paletteId": "primary",
     "image": "/theme-examples/martin-goodman/bauhaus-primary.webp",
     "thumbnail": "/theme-examples/martin-goodman/bauhaus-primary-thumb.webp",
     "accent": [
-      76,
-      153,
-      201
+      255,
+      117,
+      0
     ]
   },
   {
@@ -106,7 +128,51 @@
     "accent": [
       0,
       66,
-      231
+      215
+    ]
+  },
+  {
+    "styleId": "modernist",
+    "paletteId": "de-stijl",
+    "image": "/theme-examples/martin-goodman/modernist-de-stijl.webp",
+    "thumbnail": "/theme-examples/martin-goodman/modernist-de-stijl-thumb.webp",
+    "accent": [
+      8,
+      74,
+      223
+    ]
+  },
+  {
+    "styleId": "modernist",
+    "paletteId": "ember",
+    "image": "/theme-examples/martin-goodman/modernist-ember.webp",
+    "thumbnail": "/theme-examples/martin-goodman/modernist-ember-thumb.webp",
+    "accent": [
+      255,
+      112,
+      25
+    ]
+  },
+  {
+    "styleId": "modernist",
+    "paletteId": "green-proof",
+    "image": "/theme-examples/martin-goodman/modernist-green-proof.webp",
+    "thumbnail": "/theme-examples/martin-goodman/modernist-green-proof-thumb.webp",
+    "accent": [
+      117,
+      191,
+      144
+    ]
+  },
+  {
+    "styleId": "modernist",
+    "paletteId": "light-rising",
+    "image": "/theme-examples/martin-goodman/modernist-light-rising.webp",
+    "thumbnail": "/theme-examples/martin-goodman/modernist-light-rising-thumb.webp",
+    "accent": [
+      173,
+      199,
+      153
     ]
   },
   {
@@ -115,9 +181,9 @@
     "image": "/theme-examples/martin-goodman/modernist-pool.webp",
     "thumbnail": "/theme-examples/martin-goodman/modernist-pool-thumb.webp",
     "accent": [
-      75,
-      207,
-      219
+      82,
+      206,
+      215
     ]
   },
   {
@@ -126,9 +192,9 @@
     "image": "/theme-examples/martin-goodman/modernist-studio.webp",
     "thumbnail": "/theme-examples/martin-goodman/modernist-studio-thumb.webp",
     "accent": [
-      217,
-      146,
-      37
+      216,
+      148,
+      70
     ]
   },
   {
@@ -221,13 +287,79 @@
   },
   {
     "styleId": "swiss",
+    "paletteId": "burgundy",
+    "image": "/theme-examples/martin-goodman/swiss-burgundy.webp",
+    "thumbnail": "/theme-examples/martin-goodman/swiss-burgundy-thumb.webp",
+    "accent": [
+      225,
+      188,
+      187
+    ]
+  },
+  {
+    "styleId": "swiss",
     "paletteId": "forest-green",
     "image": "/theme-examples/martin-goodman/swiss-forest-green.webp",
     "thumbnail": "/theme-examples/martin-goodman/swiss-forest-green-thumb.webp",
     "accent": [
-      77,
-      188,
-      106
+      159,
+      209,
+      165
+    ]
+  },
+  {
+    "styleId": "swiss",
+    "paletteId": "glacier",
+    "image": "/theme-examples/martin-goodman/swiss-glacier.webp",
+    "thumbnail": "/theme-examples/martin-goodman/swiss-glacier-thumb.webp",
+    "accent": [
+      150,
+      223,
+      230
+    ]
+  },
+  {
+    "styleId": "swiss",
+    "paletteId": "international-orange",
+    "image": "/theme-examples/martin-goodman/swiss-international-orange.webp",
+    "thumbnail": "/theme-examples/martin-goodman/swiss-international-orange-thumb.webp",
+    "accent": [
+      238,
+      196,
+      172
+    ]
+  },
+  {
+    "styleId": "swiss",
+    "paletteId": "kraft",
+    "image": "/theme-examples/martin-goodman/swiss-kraft.webp",
+    "thumbnail": "/theme-examples/martin-goodman/swiss-kraft-thumb.webp",
+    "accent": [
+      220,
+      177,
+      113
+    ]
+  },
+  {
+    "styleId": "swiss",
+    "paletteId": "midnight",
+    "image": "/theme-examples/martin-goodman/swiss-midnight.webp",
+    "thumbnail": "/theme-examples/martin-goodman/swiss-midnight-thumb.webp",
+    "accent": [
+      43,
+      54,
+      67
+    ]
+  },
+  {
+    "styleId": "swiss",
+    "paletteId": "monochrome",
+    "image": "/theme-examples/martin-goodman/swiss-monochrome.webp",
+    "thumbnail": "/theme-examples/martin-goodman/swiss-monochrome-thumb.webp",
+    "accent": [
+      189,
+      192,
+      186
     ]
   },
   {
@@ -236,9 +368,9 @@
     "image": "/theme-examples/martin-goodman/swiss-process-blue.webp",
     "thumbnail": "/theme-examples/martin-goodman/swiss-process-blue-thumb.webp",
     "accent": [
-      118,
-      180,
-      232
+      143,
+      201,
+      233
     ]
   },
   {
@@ -247,9 +379,20 @@
     "image": "/theme-examples/martin-goodman/swiss-red.webp",
     "thumbnail": "/theme-examples/martin-goodman/swiss-red-thumb.webp",
     "accent": [
-      244,
-      177,
-      167
+      240,
+      190,
+      181
+    ]
+  },
+  {
+    "styleId": "swiss",
+    "paletteId": "ultramarine",
+    "image": "/theme-examples/martin-goodman/swiss-ultramarine.webp",
+    "thumbnail": "/theme-examples/martin-goodman/swiss-ultramarine-thumb.webp",
+    "accent": [
+      187,
+      189,
+      238
     ]
   },
   {

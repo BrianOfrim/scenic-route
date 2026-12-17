@@ -1,3 +1,4 @@
+import type { FeatureCollection } from "geojson";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { clipWaysToVariableCorridor } from "./corridor";
@@ -14,6 +15,7 @@ import {
   queryFrameExpandM,
   outerHardCut,
   queryFrameRing,
+  refineCoastalOcean,
   loopBandRing,
   radiusAlongRoute,
   rectangleRing,
@@ -412,6 +414,30 @@ test("split coastline ways join before filling ocean, independent of input order
   assert.equal(filled(-79.35, 43.62), true, "water is south of the directed mainland coastline");
   assert.equal(filled(-79.35, 43.68), false, "mainland must not be flooded by the island fallback");
   assert.equal(filled(-79.37, 43.625), false, "island remains a land hole");
+});
+
+test("regional ocean follows complete shores despite stray fragments, but rejects unsafe fills", () => {
+  const ocean: FeatureCollection = { type: "FeatureCollection", features: [
+    { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [[
+      [-79.4, 43.6], [-79.3, 43.6], [-79.3, 43.65], [-79.4, 43.65], [-79.4, 43.6],
+    ]] } },
+  ] };
+  const refine = (...lines: number[][][]) => refineCoastalOcean({ type: "FeatureCollection", features:
+    lines.map(coordinates => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates } })),
+  }, ocean, FRAME);
+  const west = [[-79.4, 43.65], [-79.38, 43.65], [-79.37, 43.66], [-79.36, 43.65]];
+  const east = [[-79.36, 43.65], [-79.34, 43.64], [-79.32, 43.65], [-79.3, 43.65]];
+  const island = [[-79.38, 43.62], [-79.37, 43.62], [-79.37, 43.63], [-79.38, 43.63], [-79.38, 43.62]];
+  const fragment = [[-79.35, 43.69], [-79.36, 43.68]];
+  const result = refine(east, island, fragment, west);
+  const filled = (x: number, y: number) => result.features.some(({ geometry }) =>
+    geometry.type === "Polygon" && covers(geometry.coordinates, x, y));
+  assert.ok(filled(-79.37, 43.655), "water reaches into the inlet");
+  assert.ok(!filled(-79.34, 43.645), "the headland stays dry");
+  assert.ok(!filled(-79.375, 43.625), "the island stays dry");
+  assert.equal(refine(island, fragment), ocean, "no complete mainland shore");
+  assert.equal(refine([...west, ...east.slice(1)].reverse()), ocean, "wrong side of the coast");
+  assert.equal(refine([[-79.4, 43.699], [-79.3, 43.699]]), ocean, "almost the whole frame flooded");
 });
 
 test("an incomplete mainland shore prevents island-only ocean inference", () => {

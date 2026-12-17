@@ -193,3 +193,36 @@ Routine deployment and rollback: [operations](docs/runbooks/operations.md). Job 
 ## Poster evaluation lab
 
 The [LLM judge and manual evaluation tools](docs/poster-judge.md) compare saved posters with their references, collect human ratings, review disagreements, annotate teaching examples and compare rubric/few-shot experiments. They run separately from the app; generated images, ratings and reports stay outside version control.
+
+### Procedural Bauhaus, Minimal and Modernist posters
+
+Choose **Bauhaus**, **Minimal** or **Modernist** in the regular Themes picker. These themes always render procedurally. For mixed selections, each procedural theme renders in sequence before the remaining themes enter the image-model queue. Only image-model selections count toward the model selection limit. The server uses the activity's crop, the saved geography scene, and the selected layers and extent to create one poster per palette. The composer shuffles eligible title layouts across palettes without repeats until each has been used. Each poster stores its layout, and retries preserve the batch. The gallery receives the full batch together, with PNG and SVG downloads and the saved editor setup. The renderer runs one batch at a time per API process and returns a retryable busy response when occupied. It uses no image-model calls or generation credits.
+
+All three themes render a GPS activity as a 2:3 vector print with a separate title block, map and location footer.
+
+**Bauhaus** defaults to Primary with yellow land, blue water and a red route. Bayer uses off-white land and black water. Dessau pairs concrete grey with cobalt blue. The map spans the sheet between black bars. Lowercase Latin titles use geometric SVG paths. Names with accents, numbers or other scripts use system sans-serif text.
+
+```sh
+npm run poster:bauhaus -- path/to/activity.gpx --location "City · Region" --out ./prints
+```
+
+**Minimal** uses hairline roads, muted map fills and a single accent route. The command below renders all ten palettes. For one print, use `--palette` with `red`, `process-blue`, `forest-green`, `international-orange`, `burgundy`, `ultramarine`, `monochrome`, `midnight`, `kraft` or `glacier`.
+
+```sh
+npm run poster:minimal -- path/to/activity.gpx --location "City · Region" --out ./prints
+```
+
+**Modernist** uses flat silhouettes. The original palettes are Studio, Pool and Cobalt. Four additional presets adapt Modernist color relationships to the same map layers. The digital inks are interpretive choices.
+
+- `de-stijl` gives water the blue plane, parks the yellow and the track the red, with black street lines on ivory. [Mondrian, *Composition in Red, Blue, and Yellow*, MoMA](https://www.moma.org/collection/works/80160)
+- `ember` pairs peach paper with burnt-orange water and a deep red-orange route. Yellow marks parkland. [Albers, *Homage to the Square: “Yes”*, National Gallery of Art](https://www.nga.gov/artworks/195048-homage-square-yes)
+- `light-rising` puts a lemon-yellow track on a slate ground with pale blue water. Albers recorded yellow, gray and a mixture of white and blue on the reverse of the painting. [Albers, *Study for Homage to the Square: Light Rising*, National Gallery of Art](https://www.nga.gov/artworks/74822-study-homage-square-light-rising)
+- `green-proof` uses a single green hue in several values, from sage water to a forest-green route, inspired by a one-ink lithograph on paper. [Kelly, *Green*, National Gallery of Art](https://www.nga.gov/artworks/136478-green)
+
+```sh
+npm run poster:modernist -- path/to/activity.gpx --location "City · Region" --out ./prints
+```
+
+Minimal randomly picks from `column-grid`, `lower-margin`, `quiet-field` and `letterspaced`. Modernist picks from `staircase`, `waterline` and `book-jacket`. Pass a specific name to the CLI with `--layout`. The original `wide-headline`, `centered-stack` and `corner-stack` remain available explicitly. Bauhaus also supports `asymmetric`, `vertical` and `exhibition`. Use `--layout all` to compare every placement on the same map. Each layout gets its own output filename.
+
+The command writes an editable SVG and a 1600 × 2400 PNG for each palette. Use `--palette pool` for one print, or override the GPX title and distance/date line with `--title` and `--subtitle`. The location defaults to coordinates from the track. Geography comes from the existing map loader, which uses OpenStreetMap for local detail and Natural Earth for wider views or fallback. For repeatable offline runs, pass `--scene path/to/scene.json` with a saved Scenic Route geography scene covering the track.
