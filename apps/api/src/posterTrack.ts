@@ -1,5 +1,5 @@
 import { remapTrackBreaks } from "./trackSegments";
-import { parseLatLng, parseNumberArray, type ActivityRow } from "./activities";
+import { activityTrack, parseNumberArray, type ActivityRow } from "./activities";
 import { findStopIndexes, simplifyTrack } from "./geo";
 import { clampCrop, sliceTrackBreaks } from "../../web/src/poster/crop";
 
@@ -8,9 +8,8 @@ type TrackData = Pick<ActivityRow, "latlng" | "route_breaks" | "time" | "velocit
 // Editor crop indexes refer to this sampled track. Stops and both sides of
 // segment breaks can add points, so a proportional conversion isn't sufficient.
 export function posterTrack(activity: TrackData) {
-  const latlng = parseLatLng(activity.latlng);
-  const routeBreaks = parseNumberArray(activity.route_breaks ?? null);
-  const stops = findStopIndexes(latlng, parseNumberArray(activity.time), parseNumberArray(activity.velocity));
+  const { latlng, time, routeBreaks } = activityTrack(activity);
+  const stops = findStopIndexes(latlng, time, parseNumberArray(activity.velocity));
   const simplified = simplifyTrack(latlng, 1200, [...stops, ...routeBreaks, ...routeBreaks.map(index => index - 1)]);
   return {
     latlng, simplified,

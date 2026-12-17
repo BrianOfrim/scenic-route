@@ -27,12 +27,12 @@ config({ path: path.join(REPO_ROOT, ".env") });
 
 import {
   activityToFeatureCollection,
+  activityTrack,
   deleteImportedByIds,
   getActivity,
   listActivities,
   listSportTypes,
   toActivitySummary,
-  parseNumberArray,
 } from "./activities";
 import { posterTrack } from "./posterTrack";
 import { databaseUrlSource, initDb, queryOne } from "./db";
@@ -198,11 +198,12 @@ app.get("/api/activities/:id", async (c) => {
   const id = Number(c.req.param("id"));
   const row = await getActivity(currentUserId(c), id);
   if (!row) return c.json({ error: "not found" }, 404);
+  const track = activityTrack(row);
   return c.json({
     activity: toActivitySummary(row),
-    track: activityToFeatureCollection(row),
-    latlng: row.latlng ? JSON.parse(row.latlng) : [],
-    routeBreaks: parseNumberArray(row.route_breaks ?? null),
+    track: activityToFeatureCollection(row, track),
+    latlng: track.latlng,
+    routeBreaks: track.routeBreaks,
   });
 });
 

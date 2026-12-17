@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { remapTrackBreaks, stitchTrackSegments, trackDistanceWithBreaks } from "./trackSegments";
+import { filterGpsSpikes, remapTrackBreaks, stitchTrackSegments, trackDistanceWithBreaks } from "./trackSegments";
 
 const point = (lat: number, lng: number, time: Date | null = null) => ({ lat, lng, time });
 
@@ -38,4 +38,24 @@ test("an untimed track can begin with a middle segment in the file", () => {
   const coords = result.points.map((p) => [p.lat, p.lng] as [number, number]);
   assert.ok(trackDistanceWithBreaks(coords, result.breaks) < 500);
   assert.deepEqual(result.points.map((p) => p.lng).sort((a, b) => a - b), [0, .001, .001, .002, .002, .003]);
+});
+
+test("GPS filtering requires a timed, isolated return inside one segment", () => {
+  const points: [number, number][] = [[0, 0], [0, 0.1], [0, 0.0003]];
+  for (const time of [null, [], [0, 1], [0, 0, 1], [2, 1, 0], [0, 600, 1200]]) {
+    assert.equal(filterGpsSpikes(points, time, []), points);
+  }
+  for (const breaks of [[1], [2]]) assert.equal(filterGpsSpikes(points, [0, 1, 2], breaks), points);
+  const sustained: [number, number][] = [[0, 0], [0, 0.1], [0, 0.2]];
+  assert.equal(filterGpsSpikes(sustained, [0, 1, 2], []), sustained);
+  const filtered = filterGpsSpikes(points, [0, 1, 3], []);
+  assert.ok(Math.abs(filtered[1][1] - 0.0001) < 1e-10);
+  assert.equal(points[1][1], 0.1);
+});
+
+test("GPS filtering interpolates across the antimeridian and handles repeated spikes", () => {
+  const points: [number, number][] = [[0, 179.9999], [1, 179], [0, -179.9999], [1, -179], [0, -179.9997]];
+  const filtered = filterGpsSpikes(points, [0, 1, 2, 3, 4], []);
+  assert.ok(trackDistanceWithBreaks(filtered) < 45);
+  assert.deepEqual(filtered.map(p => p[0]), [0, 0, 0, 0, 0]);
 });

@@ -1,6 +1,6 @@
 import { validateActivityXml } from "./importXml";
 import { bboxFromLatLng, haversineM, type LatLng } from "./geo";
-import { stitchTrackSegments, trackDistanceWithBreaks } from "./trackSegments";
+import { filterGpsSpikes, stitchTrackSegments, trackDistanceWithBreaks } from "./trackSegments";
 
 export class ImportError extends Error {
   constructor(message: string) {
@@ -141,7 +141,6 @@ export function parseGpx(xml: string): ParsedGpx {
 export function gpxToActivityFields(parsed: ParsedGpx, filename = "upload.gpx"): GpxActivityFields {
   const { points, breaks: routeBreaks } = stitchTrackSegments(parsed.segments ?? [parsed.points]);
   const latlng = points.map((point) => [point.lat, point.lng] as LatLng);
-  const distance = trackDistanceWithBreaks(latlng, routeBreaks);
   const sport = mapSport(parsed.type);
   const altitude = points.every((point) => point.ele != null)
     ? points.map((point) => point.ele as number)
@@ -149,12 +148,8 @@ export function gpxToActivityFields(parsed: ParsedGpx, filename = "upload.gpx"):
   const timestamps = points.map((point) => point.time);
   const timed = timestamps.every((time) => time != null) ? (timestamps as Date[]) : null;
   const time = timed ? timed.map((value) => Math.round((value.getTime() - timed[0].getTime()) / 1000)) : null;
-  const velocity = time ? speedsFromTrack(latlng, time, routeBreaks) : null;
-  const elapsedTime = time && time.length ? time[time.length - 1] - time[0] : null;
-  const movingTime = time && velocity ? movingSeconds(time, velocity) : elapsedTime;
-  const maxSpeed = velocity?.reduce((max, speed) => Math.max(max, speed), 0) ?? null;
-  const averageSpeed =
-    movingTime && movingTime > 0 ? distance / movingTime : elapsedTime && elapsedTime > 0 ? distance / elapsedTime : null;
+  const filtered = filterGpsSpikes(latlng, time, routeBreaks);
+  const metrics = trackMetrics(filtered, time, routeBreaks);
   const start =
     parsed.startDate && !Number.isNaN(parsed.startDate.getTime()) ? parsed.startDate : new Date();
 
@@ -163,18 +158,13 @@ export function gpxToActivityFields(parsed: ParsedGpx, filename = "upload.gpx"):
     type: sport.type,
     sportType: sport.sport,
     startDate: start.toISOString(),
-    distance,
-    movingTime,
-    elapsedTime,
+    ...metrics,
     elevationGain: altitude ? elevationGainM(altitude) : null,
-    averageSpeed,
-    maxSpeed: maxSpeed && maxSpeed > 0 ? maxSpeed : null,
     latlng,
     routeBreaks,
     time,
-    velocity,
     altitude,
-    bbox: bboxFromLatLng(latlng),
+    bbox: bboxFromLatLng(filtered),
   };
 }
 
@@ -232,6 +222,17 @@ function elevationGainM(eles: number[]): number {
     if (delta > ELE_NOISE_M) gain += delta;
   }
   return gain;
+}
+
+export function trackMetrics(latlng: LatLng[], time: number[] | null, routeBreaks: number[]) {
+  const distance = trackDistanceWithBreaks(latlng, routeBreaks);
+  const velocity = time ? speedsFromTrack(latlng, time, routeBreaks) : null;
+  const elapsedTime = time && time.length ? time[time.length - 1] - time[0] : null;
+  const movingTime = time && velocity ? movingSeconds(time, velocity) : elapsedTime;
+  const maxSpeed = velocity?.reduce((max, speed) => Math.max(max, speed), 0) ?? null;
+  const averageSpeed =
+    movingTime && movingTime > 0 ? distance / movingTime : elapsedTime && elapsedTime > 0 ? distance / elapsedTime : null;
+  return { distance, velocity, movingTime, elapsedTime, averageSpeed, maxSpeed: maxSpeed || null };
 }
 
 function speedsFromTrack(latlng: LatLng[], time: number[], breaks: number[] = []): number[] {

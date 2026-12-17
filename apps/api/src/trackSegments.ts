@@ -86,3 +86,35 @@ export function trackDistanceWithBreaks(latlng: LatLng[], breaks: readonly numbe
 export function remapTrackBreaks(breaks: readonly number[], sourceIndexes: readonly number[]): number[] {
   return breaks.map((start) => sourceIndexes.findIndex((index) => index >= start)).filter((index) => index > 0);
 }
+
+// Require a fast jump in BOTH directions and a return close to the last fix.
+// A gap, a sustained high speed, or an ordinary out-and-back isn't enough.
+const MIN_JUMP_M = 100;
+const MIN_JUMP_MS = 60;
+const MAX_RETURN_M = 100;
+
+export function filterGpsSpikes(points: LatLng[], time: number[] | null, breaks: readonly number[]) {
+  if (!time || time.length !== points.length) return points;
+  const starts = new Set(breaks);
+  let result = points;
+  for (let i = 1; i + 1 < points.length; i++) {
+    if (starts.has(i) || starts.has(i + 1)) continue;
+    const out = time[i] - time[i - 1], back = time[i + 1] - time[i];
+    if (!(out > 0 && back > 0)) continue;
+    const a = points[i - 1], b = points[i], c = points[i + 1];
+    const outward = haversineM(a, b);
+    if (outward < Math.max(MIN_JUMP_M, out * MIN_JUMP_MS)) continue;
+    const inward = haversineM(b, c);
+    if (inward < Math.max(MIN_JUMP_M, back * MIN_JUMP_MS)) continue;
+    if (haversineM(a, c) > Math.min(MAX_RETURN_M, outward / 10, inward / 10)) continue;
+
+    // Interpolate at the original timestamp so altitude, breaks and saved
+    // crop indexes stay aligned. Wrap longitude across the antimeridian.
+    if (result === points) result = points.slice();
+    const fraction = out / (out + back);
+    const delta = ((c[1] - a[1] + 540) % 360) - 180;
+    result[i] = [a[0] + fraction * (c[0] - a[0]), ((a[1] + fraction * delta + 540) % 360) - 180];
+    i++; // The return point is the anchor for this correction.
+  }
+  return result;
+}

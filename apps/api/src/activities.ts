@@ -1,3 +1,4 @@
+import { filterGpsSpikes } from "./trackSegments";
 import type { FeatureCollection, LineString } from "geojson";
 import { query, queryOne, withTransaction, type SqlClient } from "./db";
 import { rememberActivityFile, rememberImportedId } from "./importedIds";
@@ -201,14 +202,21 @@ export function parseNumberArray(raw: string | null): number[] {
   }
 }
 
-export function activityToFeatureCollection(row: ActivityRow): FeatureCollection<LineString> {
-  const points = parseLatLng(row.latlng);
+export function activityTrack(row: Pick<ActivityRow, "latlng" | "time" | "route_breaks">) {
+  const time = parseNumberArray(row.time);
+  const routeBreaks = parseNumberArray(row.route_breaks ?? null);
+  const latlng = filterGpsSpikes(parseLatLng(row.latlng), time, routeBreaks);
+  return { latlng, time, routeBreaks };
+}
+
+export function activityToFeatureCollection(row: ActivityRow, track = activityTrack(row)): FeatureCollection<LineString> {
+  const { latlng: points, routeBreaks } = track;
   if (points.length < 2) {
     return { type: "FeatureCollection", features: [] };
   }
   return {
     type: "FeatureCollection",
-    features: splitTrack(points, parseNumberArray(row.route_breaks ?? null)).filter((segment) => segment.length >= 2).map((segment) => ({
+    features: splitTrack(points, routeBreaks).filter((segment) => segment.length >= 2).map((segment) => ({
         type: "Feature",
         properties: {
           activity_id: row.id,
