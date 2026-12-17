@@ -4,8 +4,9 @@ import type { Theme } from "./themes";
 export const titleLayouts = ["wide-headline", "centered-stack", "corner-stack"] as const;
 const bauhausLayouts = [...titleLayouts, "asymmetric", "vertical", "exhibition"] as const;
 const minimalLayouts = ["column-grid", "lower-margin", "quiet-field", "letterspaced"] as const;
-const modernistLayouts = ["staircase", "orbit", "waterline", "book-jacket"] as const;
-export type PrintLayout = typeof minimalLayouts[number] | typeof modernistLayouts[number];
+const modernistLayouts = ["staircase", "waterline", "book-jacket"] as const;
+// Orbit remains readable on saved posters but is disabled for new requests.
+export type PrintLayout = typeof minimalLayouts[number] | typeof modernistLayouts[number] | "orbit";
 export type TitleLayout = typeof bauhausLayouts[number] | PrintLayout;
 export function layoutsFor(theme: Theme): readonly TitleLayout[] {
   return theme === "bauhaus" ? bauhausLayouts : theme === "swiss" ? minimalLayouts : modernistLayouts;

@@ -8,19 +8,23 @@ import { layoutsFor, supportsLayout } from "../../apps/web/src/poster/procedural
 const captions = { title: "Rideau Canal & Pathway", subtitle: "Oct 17 · 21.1 km · Alex", location: "Ottawa", credit: "Map data" };
 const favorites = {
   swiss: ["column-grid", "lower-margin", "quiet-field", "letterspaced"],
-  modernist: ["staircase", "orbit", "waterline", "book-jacket"],
+  modernist: ["staircase", "waterline", "book-jacket"],
 };
 
 for (const styleId of ["swiss", "modernist"] as const) {
-  test(`${styleId} shuffles only its four favorites and preserves retries`, () => {
+  test(`${styleId} shuffles only its active layouts and preserves retries`, () => {
     assert.deepEqual(layoutsFor(styleId), favorites[styleId]);
     assert.ok(supportsLayout(styleId, "corner-stack"));
-    assert.ok(!supportsLayout(styleId, styleId === "swiss" ? "orbit" : "quiet-field"));
+    assert.ok(!supportsLayout(styleId, styleId === "swiss" ? "waterline" : "quiet-field"));
+    assert.equal(supportsLayout(styleId, "orbit"), false);
     const input = { ...captions, styleId, palettes: Array(10).fill("test"), batchId: "first" };
     const layouts = batchLayouts(input);
     assert.deepEqual(batchLayouts(input), layouts);
     assert.notDeepEqual(batchLayouts({ ...input, batchId: "second" }), layouts);
-    for (const i of [0, 4]) assert.deepEqual(new Set(layouts.slice(i, i + 4)), new Set(favorites[styleId]));
+    const count = favorites[styleId].length;
+    for (let i = 0; i + count <= layouts.length; i += count) {
+      assert.deepEqual(new Set(layouts.slice(i, i + count)), new Set(favorites[styleId]));
+    }
     assert.ok(layouts.every((v, i) => !i || v !== layouts[i - 1]));
   });
 
@@ -37,7 +41,7 @@ for (const styleId of ["swiss", "modernist"] as const) {
           assert.match(svg, /21\.1/);
           assert.match(svg, /Ottawa/);
         }
-        if (layout === "orbit") assert.match(svg, /<clipPath id="map"><circle/);
+        assert.doesNotMatch(svg, /<clipPath id="map"><circle/);
         if (layout === "book-jacket") assert.match(svg, /rotate\(-90\)/);
         const { info } = await sharp(Buffer.from(svg)).png().toBuffer({ resolveWithObject: true });
         assert.deepEqual([info.width, info.height], [800, 1200]);

@@ -148,9 +148,9 @@
     "image": "/theme-examples/martin-goodman/modernist-ember.webp",
     "thumbnail": "/theme-examples/martin-goodman/modernist-ember-thumb.webp",
     "accent": [
-      232,
-      89,
-      7
+      255,
+      112,
+      25
     ]
   },
   {
@@ -170,9 +170,9 @@
     "image": "/theme-examples/martin-goodman/modernist-light-rising.webp",
     "thumbnail": "/theme-examples/martin-goodman/modernist-light-rising-thumb.webp",
     "accent": [
-      129,
-      186,
-      237
+      173,
+      199,
+      153
     ]
   },
   {
@@ -181,9 +181,9 @@
     "image": "/theme-examples/martin-goodman/modernist-pool.webp",
     "thumbnail": "/theme-examples/martin-goodman/modernist-pool-thumb.webp",
     "accent": [
-      83,
+      82,
       206,
-      214
+      215
     ]
   },
   {

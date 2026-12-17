@@ -5,7 +5,7 @@ export const palettes = {
   pool: { paper: "#f3ead5", ink: "#303332", water: "#76bfc3", cover: "#c7ba95", route: "#202a2c" },
   cobalt: { paper: "#faf3e3", ink: "#073c94", water: "#073c94", cover: "#bfcada", route: "#e13d25" },
   "de-stijl": { paper: "#faf9f2", ink: "#191a18", water: "#2349a0", cover: "#edba21", route: "#bd2923" },
-  ember: { paper: "#ffe6c8", ink: "#45281e", water: "#b55b31", cover: "#f0b51f", route: "#981f12" },
+  ember: { paper: "#ffe6c8", ink: "#45281e", water: "#d17a4a", cover: "#f0b51f", route: "#64160b" },
   "light-rising": { paper: "#404854", ink: "#e8eff3", water: "#93b6d2", cover: "#a1a3a6", route: "#ffe54b" },
   "green-proof": { paper: "#f5f5e9", ink: "#19392e", water: "#8db89b", cover: "#599567", route: "#005232" },
 };
