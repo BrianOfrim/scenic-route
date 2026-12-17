@@ -33,8 +33,8 @@ import {
   listSportTypes,
   toActivitySummary,
   parseNumberArray,
-  parseLatLng,
 } from "./activities";
+import { posterTrack } from "./posterTrack";
 import { databaseUrlSource, initDb, queryOne } from "./db";
 import { sealImportedIdFloors } from "./importedIds";
 import { purgeLegacyApiData } from "./fileFirstMigration";
@@ -229,7 +229,7 @@ app.get("/api/poster/location/:activityId", async (c) => {
   try {
     const activity = await getActivity(currentUserId(c), Number(c.req.param("activityId")));
     if (!activity) return c.json({ error: "not found" }, 404);
-    const track = parseLatLng(activity.latlng);
+    const track = posterTrack(activity).simplified.points;
     const start = Number(c.req.query("start") ?? 0);
     const end = Number(c.req.query("end") ?? track.length - 1);
     if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start || end >= track.length) {

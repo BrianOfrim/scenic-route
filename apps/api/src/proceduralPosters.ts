@@ -4,8 +4,8 @@ import sharp from "sharp";
 import { themes, isTheme, preparePoster, PROCEDURAL_MODEL, type Palette, type ProceduralExtent } from "../../web/src/poster/procedural/themes";
 import { titleOnRight } from "../../web/src/poster/procedural/map";
 import { supportsLayout, type TitleLayout } from "../../web/src/poster/procedural/titleLayouts";
-import { clampCrop, sliceTrackBreaks } from "../../web/src/poster/crop";
-import { getActivity, parseLatLng, parseNumberArray } from "./activities";
+import { cropPosterTrack, posterTrack } from "./posterTrack";
+import { getActivity } from "./activities";
 import { query, withTransaction, type SqlClient } from "./db";
 import { clipWaysSoftThenHard } from "./osm/geoExtent";
 import { readOwnedGeographyScene } from "./osm/geography";
@@ -81,11 +81,9 @@ export async function generateProceduralPosters(userId: string, raw: unknown): P
   try {
     const activity = await getActivity(userId, input.activityId);
     if (!activity) throw new PosterError("Activity not found.", 404);
-    const points = parseLatLng(activity.latlng);
-    if (points.length < 2) throw new PosterError("This activity needs a GPS track.");
-    const [lo, hi] = clampCrop(points.length, input.editor.cropStart, input.editor.cropEnd);
-    const route = points.slice(lo, hi + 1);
-    const breaks = sliceTrackBreaks(parseNumberArray(activity.route_breaks ?? null), points.length, lo, hi);
+    const track = posterTrack(activity);
+    if (track.latlng.length < 2) throw new PosterError("This activity needs a GPS track.");
+    const { lo, hi, route, breaks } = cropPosterTrack(track, input.editor.cropStart, input.editor.cropEnd);
     const scene = await readOwnedGeographyScene(userId, input.sceneId);
     if (!scene) throw new PosterError("This map scene has expired. Refresh the map and try again.", 409);
     const featureIds = input.editor.geographyMode === "auto" ? Object.keys(GEOGRAPHY_BUCKETS) : input.editor.featureIds;

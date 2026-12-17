@@ -77,3 +77,24 @@ test("the composer routes all print palettes separately from image-model jobs", 
     assert.deepEqual(only.prints.get(theme), ids);
   }
 });
+
+test("long procedural tracks use the same endpoints and crop indexes as the editor", async () => {
+  const { posterTrack, cropPosterTrack } = await import("../../apps/api/src/posterTrack");
+  const points = Array.from({ length: 10518 }, (_, i) => [51, -115 + i / 10000]);
+  const activity = { latlng: JSON.stringify(points), time: null, velocity: null };
+  const full = cropPosterTrack(posterTrack(activity), 0, 1199);
+  assert.equal(full.route.length, 1200);
+  assert.deepEqual(full.route.at(-1), points.at(-1));
+  assert.equal(full.hi, 1199);
+
+  const track = posterTrack({ ...activity, route_breaks: "[5000]",
+    time: JSON.stringify(points.map((_, i) => i > 3000 ? i + 60 : i)) });
+  const [stop] = track.stops;
+  const [gap] = track.routeBreaks;
+  const crop = cropPosterTrack(track, stop, gap + 2);
+  assert.deepEqual(crop.route[0], points[3000]);
+  assert.deepEqual(crop.breaks, [gap - stop]);
+  assert.deepEqual(crop.route[crop.breaks[0] - 1], points[4999]);
+  assert.deepEqual(crop.route[crop.breaks[0]], points[5000]);
+  assert.deepEqual(crop.route.at(-1), track.simplified.points[gap + 2]);
+});
