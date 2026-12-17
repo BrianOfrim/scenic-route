@@ -223,8 +223,8 @@ export const POSTER_STYLES: PosterStyle[] = [
 
 /** Shared browsing order for theme pickers and the example gallery. */
 export const THEME_GROUPS = [
-  { id: "classic", label: "Classic", styleIds: ["wpa", "linen-postcard", "art-deco", "art-nouveau"] },
-  { id: "modern", label: "Modern", styleIds: ["risograph", "modernist", "bauhaus", "swiss"] },
+  { id: "classic", label: "Classic", styleIds: ["wpa", "linen-postcard", "art-deco", "art-nouveau", "risograph"] },
+  { id: "procedural", label: "Map prints", styleIds: ["modernist", "bauhaus", "swiss"] },
   { id: "technical", label: "Technical", styleIds: ["vintage-topo", "blueprint"] },
   { id: "whimsical", label: "Whimsical", styleIds: ["watercolour", "middle-earth", "rpg"] },
 ].map(({ styleIds, ...group }) => ({

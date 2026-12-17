@@ -1,3 +1,4 @@
+import { ThemeSections } from "./ThemeSections";
 import { PaletteChips } from "./PaletteChips";
 import { generationPlan, isTheme, type ProceduralExtent, type Theme } from "./procedural/themes";
 import { noteArrivedPosters } from "../gallery/arrivedPosters";
@@ -783,7 +784,7 @@ export function PosterPanel({
     fetchPosterQuota().then(quota => { if (!cancelled) setSelectionLimit(quota.imageLimits.selections ?? Infinity); }).catch(() => {});
     return () => { cancelled = true; };
   }, []);
-  const selectionLimitMessage = `Choose up to ${selectionLimit} image-model theme/palette combinations.`;
+  const selectionLimitMessage = `Choose up to ${selectionLimit} AI theme and palette combinations.`;
   const seeded = useMemo(() => editorSeed(refineFrom), [refineFrom]);
   const [selectedChip, setSelectedChip] = useState<{ kind: "area" | "trail" | "poi"; name: string } | null>(null);
   const [context, setContext] = useState<PosterContext | null>(null);
@@ -2291,49 +2292,45 @@ export function PosterPanel({
       else togglePalette(id, paletteId);
     }} onToggleTheme={toggleStyle} onSelectTheme={toggleStyle} onApplyPalette={applyExamplePalette} />;
   const themeSelection = (
-    <>
-      {needsModel && <p>{modelSlots.length}/{Number.isFinite(selectionLimit) ? selectionLimit : "unlimited"} image-model selections</p>}
-      {printCount > 0 && <p className="muted">Bauhaus, Modernist and Minimal use shuffled title layouts and no image credits.</p>}
-      <p className="muted">One image will be generated for each theme/palette selection.</p>
-      {modelSlots.length === selectionLimit && <p className="muted">
-        To switch palettes at the limit, choose another palette in a theme with one selected.
-      </p>}
-      {(selectionError || modelSlots.length > selectionLimit) &&
-        <p className="error" role="alert">{selectionError || selectionLimitMessage}</p>}
-      <div className="theme-selection-groups">
-        {THEME_GROUPS.map((group) => (
-          <div key={group.id} role="group" aria-labelledby={`theme-group-${group.id}`}>
-            <div id={`theme-group-${group.id}`} className="subheading">{group.label}</div>
-            <div className="theme-card-grid">
-              {group.styles.map((style) => {
-                const active = styleIds.includes(style.id);
-                const hasPalettes = showsPalettePicker(style);
-                const selected = paletteIdsForStyle(style, paletteIdsByStyle[style.id]);
-                return <div key={style.id} className={`theme-choice-card${active ? " is-selected" : ""}${active && hasPalettes ? " is-expanded" : ""}`}>
-                  <button
-                    type="button"
-                    className="theme-choice-card-header"
-                    aria-pressed={active}
-                    aria-expanded={hasPalettes ? active : undefined}
-                    aria-controls={hasPalettes && active ? `theme-card-palettes-${style.id}` : undefined}
-                    onClick={() => toggleStyle(style.id)}
-                  >
-                    <span>{style.label}</span>
-                    <span aria-hidden="true">{active ? "✓" : "+"}</span>
-                  </button>
-                  {active && hasPalettes && <div id={`theme-card-palettes-${style.id}`} className="theme-choice-card-body">
-                    <div className="subheading">Palette</div>
-                    <PaletteChips label={`${style.label} palettes`} choices={paletteChoices(style)}
-                      selected={selected} onToggle={id => togglePalette(style.id, id)}/>
-                  </div>}
-                </div>;
-              })}
-            </div>
+    <div className="theme-selection-groups">
+      <p className="muted">Mix themes from both sections. Each selected palette creates one poster.</p>
+      <ThemeSections groups={THEME_GROUPS} aiStatus={<>
+        {needsModel && <p>{modelSlots.length}{Number.isFinite(selectionLimit) ? ` of ${selectionLimit}` : ""} AI selections</p>}
+        {modelSlots.length === selectionLimit && <p className="muted">
+          To switch palettes at the limit, choose another palette in a theme with one selected.
+        </p>}
+        {(selectionError || modelSlots.length > selectionLimit) &&
+          <p className="error" role="alert">{selectionError || selectionLimitMessage}</p>}
+      </>}>
+        {group => (
+          <div className="theme-card-grid">
+            {group.styles.map((style) => {
+              const active = styleIds.includes(style.id);
+              const hasPalettes = showsPalettePicker(style);
+              const selected = paletteIdsForStyle(style, paletteIdsByStyle[style.id]);
+              return <div key={style.id} className={`theme-choice-card${active ? " is-selected" : ""}${active && hasPalettes ? " is-expanded" : ""}`}>
+                <button
+                  type="button"
+                  className="theme-choice-card-header"
+                  aria-pressed={active}
+                  aria-expanded={hasPalettes ? active : undefined}
+                  aria-controls={hasPalettes && active ? `theme-card-palettes-${style.id}` : undefined}
+                  onClick={() => toggleStyle(style.id)}
+                >
+                  <span>{style.label}</span>
+                  <span aria-hidden="true">{active ? "✓" : "+"}</span>
+                </button>
+                {active && hasPalettes && <div id={`theme-card-palettes-${style.id}`} className="theme-choice-card-body">
+                  <div className="subheading">Palette</div>
+                  <PaletteChips label={`${style.label} palettes`} choices={paletteChoices(style)}
+                    selected={selected} onToggle={id => togglePalette(style.id, id)}/>
+                </div>}
+              </div>;
+            })}
           </div>
-        ))}
-      </div>
-
-    </>
+        )}
+      </ThemeSections>
+    </div>
   );
   const labelCount = selectedPois.length + selectedNamedWays.length + selectedNamedAreas.length;
   const showOnMapStep =
@@ -3213,7 +3210,7 @@ export function PosterPanel({
               <p className="muted">Custom uses this prompt; other themes use their presets.</p>
             )}
             {needsModel && <label className="poster-field">
-              {printCount ? "Vibes for image-model themes (optional)" : "Vibes (optional)"}
+              {printCount ? "Vibes for AI illustrations (optional)" : "Vibes (optional)"}
               <textarea
                 rows={3}
                 value={vibes}

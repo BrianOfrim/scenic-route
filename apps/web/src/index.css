@@ -4317,8 +4317,18 @@ button.map-schematic-tip-name:focus-visible {
   min-width: 0;
 }
 .selected-theme-palettes .chip { white-space: normal; text-align: left; }
-.theme-example-groups { display: grid; gap: 32px; }
-.theme-example-group-heading { margin: 0 0 16px; }
+.theme-sections { --group-gap: 12px; }
+.theme-sections > section + section {
+  border-top: 1px solid var(--line);
+  margin-top: 20px;
+  padding-top: 18px;
+}
+.theme-sections h3 { margin: 0; font-size: var(--text-heading); }
+.theme-sections > section > p { margin: 4px 0 10px; max-width: 68ch; }
+.theme-illustration-groups { display: grid; gap: var(--group-gap); }
+.theme-illustration-groups h4.subheading { margin: 0 0 5px; }
+.theme-example-groups .theme-sections { --group-gap: 24px; }
+.theme-example-groups .theme-illustration-groups h4 { margin-bottom: 12px; }
 .theme-examples-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px 16px; }
 .theme-example-card { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
 .theme-example-card.is-selected { border-color: var(--accent-2); }

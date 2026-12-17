@@ -1,3 +1,4 @@
+import { ThemeSections } from "./ThemeSections";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AUTO_PALETTE_ID, THEME_GROUPS, paletteIdsForStyle, paletteChoiceLabel, showsPalettePicker, styleById } from "./styles";
@@ -122,24 +123,25 @@ export function ThemeExamples({ single, disabled, selectedStyleIds, paletteIdsBy
                 </div>
               </div>
             </> : <div className="theme-example-groups">
-              {groups.map((group) => <section key={group.id} aria-labelledby={`example-group-${group.id}`}>
-                <h3 id={`example-group-${group.id}`} className="subheading theme-example-group-heading">{group.label}</h3>
-                <div className="theme-examples-grid">
-                  {group.styles.map((theme) => {
-                    const sample = examplesForTheme(theme.id, examples)[0];
-                    return <article key={theme.id} className={`theme-example-card${selectedStyleIds.includes(theme.id) ? " is-selected" : ""}`}>
-                      <button type="button" className="theme-example-preview" data-theme-preview={theme.id} aria-label={`View ${theme.label} example${showsPalettePicker(theme) ? " and palettes" : ""}`} onClick={() => setDetail(sample)}>
-                        <img src={sample.thumbnail} alt={`${THEME_EXAMPLE_ROUTE} in ${theme.label}`} width={267} height={400} loading="lazy" />
-                        <span>View example</span>
-                      </button>
-                      <div className="theme-example-card-footer"><h4>{theme.label}</h4>
-                        {single ? <button type="button" className="chip" disabled={disabled} onClick={() => select(theme.id)}>{selectedStyleIds.includes(theme.id) ? "Selected · Use theme" : "Use this theme"}</button> :
-                          <label className="theme-example-selection"><input type="checkbox" aria-label={`Select ${theme.label}`} checked={selectedStyleIds.includes(theme.id)} disabled={disabled} onChange={() => onToggleTheme(theme.id)} />Select theme</label>}
-                      </div>
-                    </article>;
-                  })}
-                </div>
-              </section>)}
+              <ThemeSections groups={groups}>
+                {group => (
+                  <div className="theme-examples-grid">
+                    {group.styles.map((theme) => {
+                      const sample = examplesForTheme(theme.id, examples)[0];
+                      return <article key={theme.id} className={`theme-example-card${selectedStyleIds.includes(theme.id) ? " is-selected" : ""}`}>
+                        <button type="button" className="theme-example-preview" data-theme-preview={theme.id} aria-label={`View ${theme.label} example${showsPalettePicker(theme) ? " and palettes" : ""}`} onClick={() => setDetail(sample)}>
+                          <img src={sample.thumbnail} alt={`${THEME_EXAMPLE_ROUTE} in ${theme.label}`} width={267} height={400} loading="lazy" />
+                          <span>View example</span>
+                        </button>
+                        <div className="theme-example-card-footer"><h4>{theme.label}</h4>
+                          {single ? <button type="button" className="chip" disabled={disabled} onClick={() => select(theme.id)}>{selectedStyleIds.includes(theme.id) ? "Selected · Use theme" : "Use this theme"}</button> :
+                            <label className="theme-example-selection"><input type="checkbox" aria-label={`Select ${theme.label}`} checked={selectedStyleIds.includes(theme.id)} disabled={disabled} onChange={() => onToggleTheme(theme.id)} />Select theme</label>}
+                        </div>
+                      </article>;
+                    })}
+                  </div>
+                )}
+              </ThemeSections>
             </div>}
           </div>
           <footer className="theme-examples-footer"><span className="muted">{single ? "Choose one theme for your poster." : `${selectedStyleIds.length} theme${selectedStyleIds.length === 1 ? "" : "s"} selected · Changes apply as you select.`}</span><button type="button" className="button" onClick={close}>Done</button></footer>
