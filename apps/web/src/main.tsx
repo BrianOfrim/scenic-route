@@ -12,8 +12,20 @@ if (policy) {
   document.title = `${policy === "terms" ? "Terms of Service" : "Privacy Policy"} — Scenic Route`;
 }
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    {policy ? <LegalPage document={policy === "terms" ? terms : privacy} /> : <ParticipationGate><App /></ParticipationGate>}
-  </StrictMode>,
-);
+const root = createRoot(document.getElementById("root")!);
+if (import.meta.env.DEV && window.location.pathname === "/perspective-lab") {
+  document.title = "Perspective Lab — Scenic Route";
+  void import("./perspective/Lab").then(({ Lab }) => root.render(<Lab />));
+} else {
+  root.render(
+    <StrictMode>
+      {policy ? (
+        <LegalPage document={policy === "terms" ? terms : privacy} />
+      ) : (
+        <ParticipationGate>
+          <App />
+        </ParticipationGate>
+      )}
+    </StrictMode>,
+  );
+}
