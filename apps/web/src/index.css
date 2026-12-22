@@ -366,9 +366,9 @@ a {
 .landing-hero-image {
   position: absolute;
   top: 50%;
-  left: 56%;
+  left: 48%;
   width: auto;
-  height: min(82%, 68cqw);
+  height: min(82%, 62cqw);
   aspect-ratio: 2 / 3;
   border-radius: 4px;
   box-shadow:
@@ -378,21 +378,21 @@ a {
 }
 
 .landing-hero-image:nth-child(1) {
-  transform: translate(-112%, -46%) rotate(-7deg);
+  transform: translate(-124%, -46%) rotate(-6deg);
 }
 
 .landing-hero-image:nth-child(2) {
   z-index: 1;
-  height: min(92%, 80cqw);
+  height: min(92%, 76cqw);
   transform: translate(-50%, -50%);
 }
 
 .landing-hero-image:nth-child(3) {
-  transform: translate(12%, -46%) rotate(7deg);
+  transform: translate(24%, -46%) rotate(6deg);
 }
 
 .landing-hero-art:hover .landing-hero-image:nth-child(1) {
-  transform: translate(-122%, -47%) rotate(-10deg);
+  transform: translate(-128%, -47%) rotate(-8deg);
 }
 
 .landing-hero-art:hover .landing-hero-image:nth-child(2) {
@@ -400,7 +400,7 @@ a {
 }
 
 .landing-hero-art:hover .landing-hero-image:nth-child(3) {
-  transform: translate(22%, -47%) rotate(10deg);
+  transform: translate(28%, -47%) rotate(8deg);
 }
 
 .landing-section-head {
@@ -826,11 +826,11 @@ a {
 
   .landing-hero-image {
     left: 50%;
-    height: 70%;
+    height: min(70%, 60cqw);
   }
 
   .landing-hero-image:nth-child(2) {
-    height: 84%;
+    height: min(84%, 74cqw);
   }
 
   .landing-lede {
