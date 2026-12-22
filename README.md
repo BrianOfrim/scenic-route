@@ -38,7 +38,7 @@ Create an OpenRouter key at [https://openrouter.ai/keys](https://openrouter.ai/k
 
 ```
 OPENROUTER_API_KEY=
-OPENROUTER_IMAGE_MODEL=meta/muse-image
+OPENROUTER_IMAGE_MODEL=meta/muse-image-2
 ```
 
 ```bash
