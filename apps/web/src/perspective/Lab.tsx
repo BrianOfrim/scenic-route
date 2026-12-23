@@ -1,3 +1,5 @@
+import { features, parkMask } from "./parks";
+import { defaults, details, type Layers, type Detail } from "./nature";
 import { useEffect, useRef, useState } from "react";
 import {
   createScene,
@@ -6,7 +8,7 @@ import {
   type Settings,
   type View,
 } from "./scene";
-import { raster, readTrack } from "./terrain";
+import { imageSize, raster, readTrack } from "./terrain";
 import big from "../../../../examples/canadian-routes/parks-big-beehive.gpx?raw";
 import ice from "../../../../examples/canadian-routes/icefields-parkway.gpx?raw";
 import cabot from "../../../../examples/canadian-routes/cabot-trail.gpx?raw";
@@ -34,13 +36,10 @@ const routes = [
     xml: canal,
   },
 ];
-const hints = [
-  "Porcelain relief",
-  "Aerial imagery",
-  "Elevation contours",
-  "Miniature landscape",
-  "Dusk & haze",
-];
+const hints = {
+  Alpine: "Aerial imagery",
+  Diorama: "Miniature landscape",
+};
 
 export function Lab() {
   const host = useRef<HTMLDivElement>(null);
@@ -48,31 +47,49 @@ export function Lab() {
   const [route, setRoute] = useState(0);
   const [retry, setRetry] = useState(0);
   const [settings, setSettings] = useState<Settings>({
-    style: "Sculpted",
+    style: "Diorama",
+    layers: defaults,
+    osm: false,
+    opacity: 0.7,
     height: 1,
     mode: "Ghosted",
   });
+  const [available, setAvailable] = useState<Partial<Layers>>();
   const [view, setView] = useState<View>({ angle: 50, bearing: 0, zoom: 1 });
-  const [state, setState] = useState("Loading elevation…");
-  const [image, setImage] = useState("");
+  const [message, setMessage] = useState("Loading landscape…");
+  const [mapState, setMapState] = useState<"ready" | "unavailable">();
   const track = routes[route];
-  const aerial = settings.style === "Alpine";
   useEffect(() => {
     const controller = new AbortController();
     const signal = controller.signal;
-    setState("Loading elevation…");
-    setImage("");
+    setMessage("Loading landscape…");
+    setMapState(undefined);
     async function load() {
       const frame = readTrack(track.xml);
-      const heights = await raster(frame, false, signal);
+      const [heights, image, parkMap] = await Promise.all([
+        raster(frame, false, signal),
+        raster(frame, true, signal),
+        frame.meters <= 10000
+          ? parkMask(frame, imageSize, signal).catch(() => undefined)
+          : undefined,
+      ]);
       if (signal.aborted) return;
-      scene.current = createScene(host.current!, frame, heights, setView);
-      setState("");
+      if (frame.meters <= 10000) setMapState(parkMap ? "ready" : "unavailable");
+      scene.current = createScene(
+        host.current!,
+        frame,
+        heights,
+        image,
+        setView,
+        parkMap,
+      );
+      setMessage("");
     }
     load().catch((error) => {
       if (!signal.aborted) {
         console.error(error);
-        setState(
+        controller.abort();
+        setMessage(
           "Couldn’t load the landscape. Check your connection and WebGL support.",
         );
       }
@@ -84,27 +101,8 @@ export function Lab() {
     };
   }, [track, retry]);
   useEffect(() => {
-    scene.current?.apply(settings);
-  }, [settings, state]);
-  useEffect(() => {
-    if (!aerial || state || image === "ready" || !scene.current) return;
-    const controller = new AbortController();
-    raster(readTrack(track.xml), true, controller.signal)
-      .then((photo) => {
-        if (controller.signal.aborted) return;
-        scene.current?.setPhoto(photo);
-        setImage("ready");
-      })
-      .catch(() => {
-        if (!controller.signal.aborted)
-          setImage(
-            "Imagery unavailable. Check your connection or choose another style.",
-          );
-      });
-    return () => controller.abort();
-  }, [aerial, state, track, retry, image]);
-  const message =
-    state || (aerial && image !== "ready" ? image || "Loading imagery…" : "");
+    setAvailable(scene.current?.apply(settings));
+  }, [settings, message]);
   const loading = message.startsWith("Loading");
   return (
     <main className="pl" data-style={settings.style}>
@@ -165,25 +163,30 @@ export function Lab() {
             NRCan & other sources
           </a>{" "}
           ·{" "}
-          {route === 0 ? (
+          {mapState === "ready" && (
+            <>
+              <a href="https://openfreemap.org">OpenFreeMap</a> ·{" "}
+              <a href="https://openmaptiles.org">© OpenMapTiles</a> ·{" "}
+            </>
+          )}
+          {route === 0 && (
             <a href="https://open.canada.ca/en/open-government-licence-canada">
               Parks Canada · OGL Canada
             </a>
-          ) : (
-            <a href="https://www.openstreetmap.org/copyright">
-              © OpenStreetMap contributors
-            </a>
           )}
-          {aerial && (
+          {(route !== 0 || mapState === "ready") && (
             <>
-              {" "}
-              ·{" "}
-              <a href="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer">
-                World Imagery © Esri, Maxar, Earthstar Geographics and the GIS
-                User Community
+              {route === 0 && " · "}
+              <a href="https://www.openstreetmap.org/copyright">
+                © OpenStreetMap contributors
               </a>
             </>
-          )}
+          )}{" "}
+          ·{" "}
+          <a href="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer">
+            World Imagery © Esri, Maxar, Earthstar Geographics and the GIS User
+            Community
+          </a>
         </footer>
       </section>
       <aside>
@@ -219,16 +222,16 @@ export function Lab() {
         </select>
         <h2 className="pl-label">Landscape</h2>
         <div className="pl-options">
-          {styles.map((style, i) => (
+          {styles.map((style) => (
             <button
               key={style}
               aria-pressed={settings.style === style}
               onClick={() => setSettings({ ...settings, style })}
             >
-              <span className={"pl-chip pl-chip" + i} />
+              <span className="pl-chip" data-style={style} />
               <span>
                 {style}
-                <small>{hints[i]}</small>
+                <small>{hints[style]}</small>
               </span>
             </button>
           ))}
@@ -259,6 +262,88 @@ export function Lab() {
             </button>
           ))}
         </div>
+        {settings.style === "Diorama" && (
+          <fieldset className="pl-nature">
+            <legend className="pl-label">Diorama layers</legend>
+            {(Object.keys(details) as Detail[]).map((key) => {
+              const inactive = available?.[key] === false;
+              return (
+                <label
+                  key={key}
+                  title={
+                    inactive
+                      ? "Not visible on this terrain or at this scale"
+                      : undefined
+                  }
+                >
+                  <input
+                    type="checkbox"
+                    checked={!inactive && settings.layers[key]}
+                    disabled={inactive}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        layers: { ...settings.layers, [key]: e.target.checked },
+                      })
+                    }
+                  />
+                  {details[key]}
+                </label>
+              );
+            })}
+          </fieldset>
+        )}
+        {mapState === "ready" && (
+          <div className="pl-osm">
+            <label>
+              <input
+                type="checkbox"
+                checked={settings.osm}
+                onChange={(e) =>
+                  setSettings({ ...settings, osm: e.target.checked })
+                }
+              />
+              OSM features
+            </label>
+            {settings.osm && (
+              <>
+                <ul>
+                  {features.map(({ label, color }) => (
+                    <li key={label}>
+                      <span style={{ backgroundColor: color }} />
+                      {label}
+                    </li>
+                  ))}
+                </ul>
+                <label htmlFor="pl-opacity">
+                  Overlay opacity{" "}
+                  <output>{Math.round(settings.opacity * 100)}%</output>
+                </label>
+                <input
+                  id="pl-opacity"
+                  type="range"
+                  min="0"
+                  max="1"
+                  step=".05"
+                  value={settings.opacity}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      opacity: Number(e.target.value),
+                    })
+                  }
+                />
+              </>
+            )}
+          </div>
+        )}
+        {mapState === "unavailable" && (
+          <p role="status">
+            OSM features unavailable.
+            {settings.style === "Diorama" &&
+              " Using imagery for tree placement."}
+          </p>
+        )}
         <p>
           Drag to rotate and tilt. Scroll or pinch to zoom. Right-drag to pan.
         </p>

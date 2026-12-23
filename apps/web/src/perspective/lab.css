@@ -17,18 +17,16 @@
   background: radial-gradient(ellipse at 48% 42%, #f7f6f1, #d4d4cb);
   color: #2c3430;
 }
-.pl[data-style="Cinematic"] .pl-stage {
-  background: linear-gradient(#374d5c, #92a5aa);
-  color: white;
-}
 .pl[data-style="Alpine"] .pl-stage {
   background: linear-gradient(#cbdbe1, #eeeadb);
 }
 .pl[data-style="Diorama"] .pl-stage {
-  background: radial-gradient(#ecf4da, #bfcec4);
-}
-.pl[data-style="Topographic"] .pl-stage {
-  background: #eae6d8;
+  background: radial-gradient(
+    ellipse at 45% 32%,
+    #faf7ee,
+    #eae5d9 66%,
+    #dbd1bf
+  );
 }
 .pl-host {
   position: absolute;
@@ -235,30 +233,15 @@
 .pl-chip:after {
   transform: translate(19px, 8px) scale(1.25);
 }
-.pl-chip1 {
+.pl-chip[data-style="Alpine"] {
   --sky: #a8c6d4;
   --light: #fbebd2;
   --shade: #536954;
 }
-.pl-chip2 {
-  --sky: #e5d5b4;
-  --light: #9dbda2;
-  --shade: #547970;
-  background: repeating-radial-gradient(
-    ellipse at 0% 100%,
-    #dbd7b4 0px 3px,
-    #7b9674 4px
-  );
-}
-.pl-chip3 {
+.pl-chip[data-style="Diorama"] {
   --sky: #e5ebcd;
   --light: #95bb74;
   --shade: #39705e;
-}
-.pl-chip4 {
-  --sky: #627583;
-  --light: #eea476;
-  --shade: #1e3d4c;
 }
 .pl output {
   float: right;
@@ -307,7 +290,7 @@
     padding: 16px;
   }
   .pl-options {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .pl-chip {
     width: 32px;
@@ -360,9 +343,6 @@
 .pl-stage header {
   text-shadow: 0 0 6px #ffffffbb;
 }
-.pl[data-style="Cinematic"] header {
-  text-shadow: 0 0 6px #182d36;
-}
 @media (max-width: 730px) {
   .pl-tools {
     bottom: 48px;
@@ -370,4 +350,70 @@
   .pl-stats {
     bottom: 88px;
   }
+}
+.pl-nature {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 4px;
+  margin: 22px 0 0;
+  padding: 0;
+  border: 0;
+}
+.pl-nature label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  cursor: pointer;
+  font-size: 12px;
+}
+.pl-nature label:has(:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+.pl-nature input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+.pl-nature label:first-of-type {
+  grid-column: 1 / -1;
+  padding-bottom: 9px;
+  border-bottom: 1px solid #d8dad2;
+  margin-bottom: 2px;
+}
+.pl-osm {
+  border-top: 1px solid #d8dad2;
+  padding-top: 14px;
+  margin-top: 16px;
+  font-size: 12px;
+}
+.pl-osm label,
+.pl-osm li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pl-osm label {
+  cursor: pointer;
+}
+.pl-osm input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+}
+.pl-osm ul {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 0;
+  gap: 8px 4px;
+  margin: 14px 0;
+}
+.pl-osm li span {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px #0002;
+}
+.pl-osm output {
+  margin-left: auto;
 }

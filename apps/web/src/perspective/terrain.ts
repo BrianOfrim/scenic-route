@@ -2,6 +2,7 @@
 // North is +Y in model space. The square runs from -1 to 1 on each axis.
 export type Point = [number, number];
 export const divisions = 384;
+export const imageSize = 1280;
 const stride = divisions + 1;
 const radians = Math.PI / 180;
 
@@ -21,7 +22,8 @@ export function frame(track: Point[]) {
     bottom = Math.max(...ys);
   const cx = (left + right) / 2,
     cy = (top + bottom) / 2;
-  const width = Math.max(right - left, bottom - top) * 1.42;
+  // Allow 28% of the route's longest span on either side.
+  const width = Math.max(right - left, bottom - top) * 1.56;
   const meters = (width * 40075016.686) / Math.cosh(Math.PI * (1 - 2 * cy));
   const points = track.map(([x, y]): Point => [
     (2 * (x - cx)) / width,
@@ -106,7 +108,7 @@ export async function raster(
     span = size * 256;
   if (photo) {
     const crop = document.createElement("canvas");
-    crop.width = crop.height = 1280;
+    crop.width = crop.height = imageSize;
     const dest = crop.getContext("2d")!;
     dest.drawImage(canvas, sx, sy, span, span, 0, 0, crop.width, crop.height);
     return crop;
