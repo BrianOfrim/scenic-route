@@ -59,23 +59,42 @@ export function raster(
   f: Frame,
   photo: true,
   signal: AbortSignal,
+  zoom?: number,
 ): Promise<HTMLCanvasElement>;
 export function raster(
   f: Frame,
   photo: false,
   signal: AbortSignal,
+  zoom?: number,
 ): Promise<Float32Array>;
 export async function raster(
   f: Frame,
   photo: boolean,
   signal: AbortSignal,
+  zoom?: number,
 ): Promise<Float32Array | HTMLCanvasElement> {
   // Request only the tiles touching the model. Keep elevation pixels intact
   // until decoded, since the RGB channels encode one fixed-point number.
-  const z = Math.min(
-    photo ? 17 : 14,
-    Math.ceil(Math.log2((photo ? 3 : 1.5) / f.width)),
-  );
+  const z =
+    zoom ??
+    Math.min(
+      photo ? 17 : 14,
+      Math.ceil(Math.log2((photo ? 3 : 1.5) / f.width)),
+    );
+  // Preserve finer roof pixels on local routes, bounded to one extra zoom.
+  if (
+    zoom === undefined &&
+    photo &&
+    f.meters <= 10000 &&
+    z < 17 &&
+    f.width * 2 ** z < 5
+  ) {
+    try {
+      return await raster(f, true, signal, z + 1);
+    } catch (error) {
+      if (signal.aborted) throw error;
+    }
+  }
   const n = 2 ** z,
     size = f.width * n;
   const x0 = f.cx * n - size / 2,
@@ -108,7 +127,8 @@ export async function raster(
     span = size * 256;
   if (photo) {
     const crop = document.createElement("canvas");
-    crop.width = crop.height = imageSize;
+    crop.width = crop.height =
+      f.meters <= 10000 ? Math.max(imageSize, Math.round(span)) : imageSize;
     const dest = crop.getContext("2d")!;
     dest.drawImage(canvas, sx, sy, span, span, 0, 0, crop.width, crop.height);
     return crop;
@@ -194,4 +214,27 @@ export function drape(points: Point[], heights: Float32Array) {
     }
   }
   return path;
+}
+
+export type HeightLevel = { extent: number; heights: Float32Array };
+
+// Sample in route coordinates. At each join the inner mesh owns every
+// boundary vertex. Blend to the coarser DEM over the next few grid cells.
+export function heightBeyond(
+  x: number,
+  y: number,
+  inner: HeightLevel,
+  outer: HeightLevel,
+) {
+  const radius = Math.max(Math.abs(x), Math.abs(y));
+  const sample = elevation(outer.heights, x / outer.extent, y / outer.extent);
+  const blend = Math.min(1, Math.max(0, (radius / inner.extent - 1) / 0.09));
+  if (blend === 1) return sample;
+  const edge = elevation(inner.heights, x / radius, y / radius);
+  const coarseEdge = elevation(
+    outer.heights,
+    ((x / radius) * inner.extent) / outer.extent,
+    ((y / radius) * inner.extent) / outer.extent,
+  );
+  return sample + (edge - coarseEdge) * (1 - blend * blend * (3 - 2 * blend));
 }

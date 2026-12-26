@@ -5,6 +5,8 @@ export const details = {
   imagery: "Satellite imagery",
   water: "Water",
   canopy: "Forest canopy",
+  buildings: "Buildings",
+  bridges: "Bridges",
   rocks: "Rock outcrops",
   meadow: "Grass & shrubs",
   snow: "Snow & ice",
@@ -16,6 +18,8 @@ export const defaults: Layers = {
   imagery: true,
   water: true,
   canopy: true,
+  buildings: true,
+  bridges: true,
   rocks: true,
   meadow: true,
   snow: true,
@@ -49,9 +53,15 @@ export function classify(
   return "ground";
 }
 
-// RGBA packs distance inside water, tree cover, snow and local valley depth.
+// Red stores coverage, with half range for inland water and full range
+// for sea level. The other channels store canopy, snow and valley depth.
 // Sample heights at the mesh resolution, retaining imagery for shoreline detail.
-export function masks(data: Uint8ClampedArray, n: number, h: Float32Array) {
+export function masks(
+  data: Uint8ClampedArray,
+  n: number,
+  h: Float32Array,
+  mapped?: Uint8Array,
+) {
   const stride = divisions + 1;
   const valley = new Uint8Array(h.length);
   for (let j = 0; j < stride; j++)
@@ -83,10 +93,17 @@ export function masks(data: Uint8ClampedArray, n: number, h: Float32Array) {
         Math.abs(data[i + (x < n - 4 ? 16 : -16) + 1] - g) < 9 &&
         Math.abs(data[i + (y < n - 4 ? 16 : -16) * n + 1] - g) < 9;
       const type = classify(data[i], g, data[i + 2], h[k], uniform);
-      if (type === "water") {
+      // Use polygon coverage right up to the bank. Preserve the imagery
+      // classifier for missing tiles and ocean outside mapped polygons.
+      const coverage =
+        h[k] === 0 ? 255 : (mapped?.[index] ?? (type === "water" ? 255 : 0));
+      if (coverage) {
         water = true;
-        pixels[i] = 255;
-        cover[index] = 2;
+        pixels[i] = h[k] === 0 ? 255 : Math.round(coverage * 0.5);
+        if (coverage >= 128) {
+          cover[index] = 2;
+          continue;
+        }
       }
       if (type === "canopy") {
         canopy = true;
@@ -101,23 +118,6 @@ export function masks(data: Uint8ClampedArray, n: number, h: Float32Array) {
       pixels[i + 3] = valley[k];
       if (valley[k] > 12) mist = true;
     }
-  // Two passes approximate distance to shore. This controls tint, not bathymetry.
-  for (const direction of [1, -1]) {
-    for (let j = 0; j < n; j++)
-      for (let i = 0; i < n; i++) {
-        const k = 4 * (direction === 1 ? j * n + i : n * n - 1 - (j * n + i));
-        if (!pixels[k]) continue;
-        if (i) pixels[k] = Math.min(pixels[k], pixels[k - 4 * direction] + 10);
-        if (j) {
-          const prev = k - 4 * n * direction;
-          pixels[k] = Math.min(pixels[k], pixels[prev] + 10);
-          if (i)
-            pixels[k] = Math.min(pixels[k], pixels[prev - 4 * direction] + 14);
-          if (i < n - 1)
-            pixels[k] = Math.min(pixels[k], pixels[prev + 4 * direction] + 14);
-        }
-      }
-  }
   return { cover, pixels, available: { water, canopy, mist, snow } };
 }
 
@@ -170,12 +170,12 @@ export function landscapeMaterial(
           `
     #include <normal_fragment_maps>
     vec4 terrain=texture2D(landMask,vMapUv);
-    // Blend reflections in over several image pixels. The source shoreline
-    // stays visible even where shallow water grades from blue into green.
-    float depth=mix(terrain.r,texture2D(landMask,vMapUv,1.8).r,.55);
-    float water=layers.x*smoothstep(.015,mix(.58,.28,regional),depth);
+    // Antialias only the water boundary, independent of channel width.
+    float coverage=terrain.r;
+    float water=layers.x*smoothstep(.015,.49,coverage);
     float snow=layers.z*terrain.b;
-    float forest=layers.y*smoothstep(.26,.76,texture2D(landMask,vMapUv,2.).g);
+    vec4 softTerrain=texture2D(landMask,vMapUv,2.);
+    float forest=layers.y*smoothstep(.26,.76,softTerrain.g);
     vec2 uv=vMapUv;
     // Clustered crowns on the regional models, fine texture on local ones.
     float leaf=grain(uv*145.)*.65+grain(uv*382.)*.35;
@@ -191,29 +191,26 @@ export function landscapeMaterial(
     diffuseColor.rgb=mix(diffuseColor.rgb, vec3(.82,.90,.99),snow*mix(.94,.56,imagery));
     roughnessFactor=mix(roughnessFactor,.48,snow);
 
-    // Small ripples catch the light as the camera moves. Use level normals
-    // for water even when the elevation grid rounds off a steep lakeshore.
-    float rippleScale=1.-.78*regional;
-    float wave=grain(uv*vec2(64.,390.) + 3.*grain(uv*18.))-.5;
-    float swell=grain(uv*vec2(132.,57.))-.5;
-    vec3 lakeNormal=normalize(mat3(viewMatrix)*vec3(.095*swell*rippleScale,.16*wave*rippleScale,1.));
-    normal=normalize(mix(normal,lakeNormal,water));
-    roughnessFactor=mix(roughnessFactor,.25,water);
-    float shore=1.-smoothstep(.0,.90-.50*regional,depth);
-    vec3 lake=mix(vec3(.005,.091,.106),vec3(.032,.21,.21),shore);
-    diffuseColor.rgb=mix(diffuseColor.rgb,lake,water*mix(1.,.32,imagery));
+    // Keep the water level even where the elevation grid slopes near a bank.
+    vec3 waterNormal=mat3(viewMatrix)*vec3(0.,0.,1.);
+    normal=normalize(mix(normal,waterNormal,water));
+    // Inland water retains the local image colour across the entire river.
+    // Only sea-level water needs a stronger tint to unify ocean imagery.
+    float ocean=smoothstep(.55,.97,coverage);
+    vec3 lake=mix(vec3(.012,.075,.082),vec3(.005,.091,.106),ocean);
+    float tint=mix(.25,.95,ocean);
+    diffuseColor.rgb=mix(diffuseColor.rgb,lake,water*mix(1.,tint,imagery));
    `,
         )
         .replace(
           "#include <opaque_fragment>",
           `
-    float grazing=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
-    float glint=pow(max(0.,wave+.5),6.);
-    vec3 skyTint=vec3(.54,.73,.84);
-    outgoingLight=mix(outgoingLight,skyTint,water*(.014+.22*pow(grazing,3.)+.05*glint*rippleScale));
-    // A cool falloff settles into valleys, strongest on the far slope.
-    float distanceFade=smoothstep(-.65,1.18,length(vViewPosition)-focusRange);
-    float mist=layers.w*terrain.a*distanceFade*(1.-water)*(.08+.085*grain(uv*8.));
+    // Retain diffuse light and terrain shadows on matte water.
+    outgoingLight-=water*totalSpecular;
+    // Regional elevation samples span whole valleys, so ease the tint there.
+    float distanceFade=smoothstep(-.3,1.4,length(vViewPosition)-focusRange);
+    float mistStrength=mix(.08,.045,regional)*(.5+.5*grain(uv*8.));
+    float mist=layers.w*softTerrain.a*distanceFade*(1.-water)*mistStrength;
     outgoingLight=mix(outgoingLight,vec3(.65,.76,.84),mist);
     #include <opaque_fragment>
    `,

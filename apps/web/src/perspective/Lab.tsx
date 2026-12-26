@@ -1,4 +1,6 @@
-import { features, parkMask } from "./parks";
+import { loadRegions } from "./surroundings";
+import { CameraTools } from "./CameraTools";
+import { features, parkMask, tileTemplate } from "./parks";
 import { defaults, details, type Layers, type Detail } from "./nature";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -42,6 +44,7 @@ const hints = {
 };
 
 export function Lab() {
+  const credits = useRef<HTMLElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<ReturnType<typeof createScene> | null>(null);
   const [route, setRoute] = useState(0);
@@ -57,6 +60,7 @@ export function Lab() {
   const [available, setAvailable] = useState<Partial<Layers>>();
   const [view, setView] = useState<View>({ angle: 50, bearing: 0, zoom: 1 });
   const [message, setMessage] = useState("Loading landscape…");
+  const [hasTiles, setHasTiles] = useState(false);
   const [mapState, setMapState] = useState<"ready" | "unavailable">();
   const track = routes[route];
   useEffect(() => {
@@ -64,16 +68,20 @@ export function Lab() {
     const signal = controller.signal;
     setMessage("Loading landscape…");
     setMapState(undefined);
+    setHasTiles(false);
     async function load() {
       const frame = readTrack(track.xml);
-      const [heights, image, parkMap] = await Promise.all([
+      const tiles = frame.meters <= 10000 ? tileTemplate(signal) : undefined;
+      const [heights, image, parkMap, regions] = await Promise.all([
         raster(frame, false, signal),
         raster(frame, true, signal),
-        frame.meters <= 10000
-          ? parkMask(frame, imageSize, signal).catch(() => undefined)
+        tiles
+          ? parkMask(frame, imageSize, signal, tiles).catch(() => undefined)
           : undefined,
+        loadRegions(frame, signal, tiles).catch(() => undefined),
       ]);
       if (signal.aborted) return;
+      setHasTiles(!!parkMap || !!regions?.some((r) => r.water));
       if (frame.meters <= 10000) setMapState(parkMap ? "ready" : "unavailable");
       scene.current = createScene(
         host.current!,
@@ -82,6 +90,7 @@ export function Lab() {
         image,
         setView,
         parkMap,
+        regions,
       );
       setMessage("");
     }
@@ -154,7 +163,7 @@ export function Lab() {
         <div className="pl-stats">
           {view.angle}° tilt &nbsp; / &nbsp; {view.zoom.toFixed(1)}× zoom
         </div>
-        <footer>
+        <footer ref={credits}>
           <a href="https://registry.opendata.aws/terrain-tiles/">
             Mapzen Terrain · AWS
           </a>{" "}
@@ -163,7 +172,7 @@ export function Lab() {
             NRCan & other sources
           </a>{" "}
           ·{" "}
-          {mapState === "ready" && (
+          {hasTiles && (
             <>
               <a href="https://openfreemap.org">OpenFreeMap</a> ·{" "}
               <a href="https://openmaptiles.org">© OpenMapTiles</a> ·{" "}
@@ -174,7 +183,7 @@ export function Lab() {
               Parks Canada · OGL Canada
             </a>
           )}
-          {(route !== 0 || mapState === "ready") && (
+          {(route !== 0 || hasTiles) && (
             <>
               {route === 0 && " · "}
               <a href="https://www.openstreetmap.org/copyright">
@@ -220,7 +229,7 @@ export function Lab() {
             </option>
           ))}
         </select>
-        <h2 className="pl-label">Landscape</h2>
+        <h2 className="pl-label">Style</h2>
         <div className="pl-options">
           {styles.map((style) => (
             <button
@@ -236,6 +245,14 @@ export function Lab() {
             </button>
           ))}
         </div>
+        {!message && scene.current && (
+          <CameraTools
+            scene={scene.current}
+            settings={settings}
+            title={track.name}
+            credits={() => credits.current?.innerText ?? ""}
+          />
+        )}
         <label className="pl-label" htmlFor="pl-scale">
           Terrain height <output>{settings.height.toFixed(1)}×</output>
         </label>

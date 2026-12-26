@@ -1,20 +1,25 @@
-import { PARK, BLOCKED } from "./parks";
+import { makeStructures } from "./structures";
+import { PARK, BLOCKED, type ParkMap } from "./parks";
 import { landscapeMaterial, masks, type Layers } from "./nature";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { elevation, type Point } from "./terrain";
+import { elevation, imageSize, type Point } from "./terrain";
 
 // Tint a copy of the same imagery used by Alpine. Preserve the fine detail of
 // roads and rock faces while lifting dark greens and cool bodies of water.
-function paint(source: HTMLCanvasElement, heights: Float32Array) {
+export function paint(
+  source: HTMLCanvasElement,
+  heights: Float32Array,
+  water?: Uint8Array,
+) {
   const canvas = document.createElement("canvas");
-  const n = (canvas.width = canvas.height = source.width);
+  const n = (canvas.width = canvas.height = imageSize);
   const ctx = canvas.getContext("2d")!;
-  ctx.drawImage(source, 0, 0);
+  ctx.drawImage(source, 0, 0, n, n);
   const image = ctx.getImageData(0, 0, n, n);
   const data = image.data;
-  const { cover, pixels, available } = masks(data, n, heights);
+  const { cover, pixels, available } = masks(data, n, heights, water);
   for (let i = 0; i < data.length; i += 4) {
     const r = data[i],
       g = data[i + 1],
@@ -72,18 +77,33 @@ function woodGrain() {
   return texture;
 }
 
-// The model is two units wide and the top tier ends at z = 0.064.
-// Use a 26 m reference tree. Above 10 km, let imagery represent the canopy.
+// Dimensions in metres before individual variation. Preserve the cap on
+// how much of a small frame one tree can fill.
+export const firHeight = 18;
+export const crownWidth = 5.7;
 export function evergreenScale(widthMeters: number) {
   if (widthMeters > 10_000) return 0;
-  return Math.min(0.65, (2 * 26) / (widthMeters * 0.064));
+  return Math.min(2 / widthMeters, 2 / 1250);
 }
 
-function pine() {
+// Approximate the transition to exposed upper slopes in the Rockies.
+// Always use the underlying DEM, independent of the terrain height slider.
+export function firTaper(meters: number) {
+  return 1 - 0.45 * T.MathUtils.smoothstep(meters, 2100, 2500);
+}
+
+export function pine(distant = false) {
   const tiers = [0, 1, 2].map((i) =>
-    new T.ConeGeometry(0.014 - i * 0.0028, 0.034, 8)
+    new T.ConeGeometry(
+      crownWidth * (0.5 - i * 0.1),
+      // The simplified outer trees extend to the ground without a trunk mesh.
+      firHeight * (distant && i === 0 ? 0.67 : 0.53),
+      distant ? 5 : 8,
+      1,
+      true,
+    )
       .rotateX(Math.PI / 2)
-      .translate(0, 0, 0.021 + i * 0.013),
+      .translate(0, 0, firHeight * (0.335 + i * 0.2)),
   );
   const geo = mergeGeometries(tiers);
   tiers.forEach((g) => g.dispose());
@@ -122,9 +142,14 @@ export function makeDiorama(
   center: number,
   scale: number,
   floor: number,
-  zones?: Uint8Array,
+  parkMap?: ParkMap,
 ) {
-  const { texture, cover, n, data, pixels, available } = paint(source, heights);
+  const { texture, cover, n, data, pixels, available } = paint(
+    source,
+    heights,
+    parkMap?.water,
+  );
+  const zones = parkMap?.zones;
   // Clear the generated canopy as well as the individual trees on roofs.
   if (zones)
     for (let i = 0; i < zones.length; i++) {
@@ -136,28 +161,52 @@ export function makeDiorama(
   const treeScale = evergreenScale(2 / scale);
   const local = treeScale > 0 ? addDetails(treeScale) : undefined;
 
+  const structures =
+    parkMap &&
+    makeStructures(
+      group,
+      parkMap.structures,
+      heights,
+      center,
+      scale,
+      parkMap.structures.length
+        ? source
+            .getContext("2d")!
+            .getImageData(0, 0, source.width, source.height)
+        : undefined,
+    );
+
   function addDetails(treeScale: number) {
     const clear = clearing(track, n, scale);
     // A stable seed keeps the same miniature forest across camera and style changes.
     let seed = 3187;
     const random = () =>
       (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
+    // Halving crown diameter quarters the footprint. Increase the tree
+    // budget and cluster count together, leaving the other assets alone.
     const capacity = 3200;
-    function instances(geo: T.BufferGeometry, color = 0xffffff) {
+    const density = 4;
+    const treeCapacity = capacity * density;
+    function instances(
+      geo: T.BufferGeometry,
+      color = 0xffffff,
+      limit = capacity,
+    ) {
       const mesh = new T.InstancedMesh(
         geo,
         new T.MeshStandardMaterial({ color, flatShading: true }),
-        capacity,
+        limit,
       );
       mesh.count = 0;
       mesh.castShadow = mesh.receiveShadow = true;
       group.add(mesh);
       return mesh;
     }
-    const firs = instances(pine());
+    const firs = instances(pine(), 0xffffff, treeCapacity);
     const trunks = instances(
-      new T.CylinderGeometry(0.0028, 0.0035, 0.028, 6).rotateX(Math.PI / 2),
+      new T.CylinderGeometry(0.18, 0.27, 7, 5, 1, true).rotateX(Math.PI / 2),
       0x75452d,
+      treeCapacity,
     );
     const matrix = new T.Matrix4();
     const tint = new T.Color();
@@ -190,15 +239,27 @@ export function makeDiorama(
       let neighbors = 0;
       for (let dy = -8; dy <= 8; dy += 4)
         for (let dx = -8; dx <= 8; dx += 4) {
+          const col = (i % n) + dx;
+          if (col < 0 || col >= n) continue;
           const sample = cover[i + dy * n + dx];
           if (sample === 2) return false;
           if (sample === 1) neighbors++;
         }
       return neighbors >= 10;
     }
+    // Keep overlapping clusters and the park pass from stacking trunks.
+    const cells = Math.ceil(2 / (treeScale * 3));
+    const occupied = new Set<number>();
     function placeTree(x: number, y: number, i: number) {
-      const z = heightAt(x, y),
-        size = treeScale * (0.62 + random() * 0.55);
+      const cell =
+        Math.floor(((x + 1) * cells) / 2) +
+        cells * Math.floor(((y + 1) * cells) / 2);
+      if (occupied.has(cell)) return;
+      const meters = elevation(heights, x, y);
+      if (meters < 1) return;
+      occupied.add(cell);
+      const z = (meters - center) * scale,
+        size = treeScale * firTaper(meters) * (0.62 + random() * 0.55);
       plant(trunks, x, y, z, size);
       const pixel = i * 4;
       tint.setRGB(
@@ -213,7 +274,7 @@ export function makeDiorama(
     // Give mapped parks first pick of the budget. Keep meadow interiors open,
     // placing extra trees on grassy edges only beside existing canopy.
     if (zones?.includes(PARK)) {
-      const spacing = Math.max(2, Math.round((9 * n * scale) / 2));
+      const spacing = Math.max(1, Math.round((4.5 * n * scale) / 2));
       const sites: number[] = [];
       for (let row = 10; row < n - 10 - spacing; row += spacing) {
         for (let col = 10; col < n - 10 - spacing; col += spacing) {
@@ -230,37 +291,37 @@ export function makeDiorama(
         }
       }
       // Sample without replacement so the budget covers the whole map.
-      while (sites.length && trunks.count < capacity * 0.65) {
+      while (sites.length && trunks.count < treeCapacity * 0.65) {
         const j = Math.floor(random() * sites.length);
         const i = sites[j];
         sites[j] = sites[sites.length - 1];
         sites.pop();
         const x = (2 * ((i % n) + 0.5)) / n - 1,
           y = 1 - (2 * (Math.floor(i / n) + 0.5)) / n;
-        if (elevation(heights, x, y) >= 1) placeTree(x, y, i);
+        placeTree(x, y, i);
       }
     }
     // Each cluster represents a forest patch at the scale of the model.
-    for (let j = 0; j < 1360 && trunks.count < capacity; j++) {
+    for (let j = 0; j < 1360 * density && trunks.count < treeCapacity; j++) {
       const cx = random() * 2 - 1,
         cy = random() * 2 - 1;
-      for (let k = 0; k < 7 && trunks.count < capacity; k++) {
+      for (let k = 0; k < 7 && trunks.count < treeCapacity; k++) {
         const x = cx + (random() - 0.5) * 0.13,
           y = cy + (random() - 0.5) * 0.13;
-        if (Math.max(Math.abs(x), Math.abs(y)) > 0.982) continue;
-        const i =
-          Math.floor(((1 - y) * n) / 2) * n + Math.floor(((1 + x) * n) / 2);
+        // Stop at a crown radius so the outer forest meets the inner one.
         if (
-          zones?.[i] === BLOCKED ||
-          !wooded(i) ||
-          clear[i * 4 + 3] ||
-          elevation(heights, x, y) < 1
+          Math.max(Math.abs(x), Math.abs(y)) >
+          1 - (treeScale * crownWidth) / 2
         )
           continue;
+        const i =
+          Math.floor(((1 - y) * n) / 2) * n + Math.floor(((1 + x) * n) / 2);
+        if (zones?.[i] === BLOCKED || !wooded(i) || clear[i * 4 + 3]) continue;
         placeTree(x, y, i);
       }
     }
 
+    seed = 7469; // Keep ground cover independent of the tree sampling budget.
     const rocks = instances(new T.DodecahedronGeometry(1).scale(1, 0.72, 0.66));
     const shrubs = instances(
       new T.IcosahedronGeometry(1, 1).scale(1, 0.86, 0.8),
@@ -353,14 +414,19 @@ export function makeDiorama(
   function update(height: number, options: Layers) {
     landscape.setLayers(options);
     local?.update(height, options);
+    structures?.update(height, options);
     base.position.z = floor * height - 0.038;
     trim.position.z = floor * height - 0.009;
   }
   return {
     group,
+    base,
+    trim,
     surface: landscape.material,
     range: landscape.range,
     available: {
+      buildings: !!structures?.buildings,
+      bridges: !!structures?.bridges,
       rocks: !!local?.rocks,
       meadow: !!local?.meadow,
       ...available,

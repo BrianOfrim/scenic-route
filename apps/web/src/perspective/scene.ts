@@ -1,3 +1,5 @@
+import { surroundings, feather, type Region } from "./surroundings";
+import { scout, fieldOfView, type Shot } from "./scout";
 import type { ParkMap } from "./parks";
 import type { Layers } from "./nature";
 import { makeDiorama } from "./diorama";
@@ -61,6 +63,7 @@ export function createScene(
   image: HTMLCanvasElement,
   onView: (view: View) => void,
   parkMap?: ParkMap,
+  regions?: Region[],
 ) {
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
   const canvas = renderer.domElement;
@@ -70,7 +73,7 @@ export function createScene(
   renderer.shadowMap.type = T.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
   const scene = new T.Scene(),
-    camera = new T.PerspectiveCamera(35, 1, 0.008, 30);
+    camera = new T.PerspectiveCamera(fieldOfView, 1, 0.008, 60);
   camera.up.set(0, 0, 1);
   const controls = new OrbitControls(camera, canvas);
   controls.maxPolarAngle = (78 * Math.PI) / 180;
@@ -121,6 +124,33 @@ export function createScene(
   const model = new T.Group();
   model.add(land, wall);
   scene.add(model);
+  const world = regions?.length
+    ? surroundings(regions, h, center, scale)
+    : undefined;
+  let extended = !!world;
+  const haze = new T.Fog(0xe2e8e6, 1, 8);
+  if (world) {
+    model.add(world.group);
+    feather(photo, world.first.raw, world.ratio, world.active);
+  }
+  function present(landscape: boolean, d: number, view = camera) {
+    const expand = landscape && !!world;
+    if (world) {
+      world.group.visible = expand;
+      world.active.value = Number(expand);
+      if (expand) world.focus(d, view, model.scale.z);
+    }
+    if (wall.visible === expand) renderer.shadowMap.needsUpdate = true;
+    wall.visible = !expand;
+    if (miniature) {
+      miniature.base.visible = miniature.trim.visible = !expand;
+      miniature.range.value = d;
+    }
+    haze.near = Math.max(0.05, d - 0.55);
+    haze.far = d + 5.6;
+    scene.fog = expand ? haze : null;
+    scene.background = expand ? haze.color : null;
+  }
   for (let i = 2; i < route.length; i += 3)
     route[i] = (route[i] - center) * scale;
   const lineGeo = new LineGeometry().setPositions(route);
@@ -164,7 +194,7 @@ export function createScene(
     pending = requestAnimationFrame(() => {
       pending = 0;
       const d = controls.getDistance();
-      if (miniature) miniature.range.value = d;
+      present(extended, d);
       renderer.render(scene, camera);
       onView({
         angle: Math.round((controls.getPolarAngle() * 180) / Math.PI),
@@ -174,12 +204,15 @@ export function createScene(
     });
   }
   controls.addEventListener("change", draw);
+  let aspect = 0;
   function resize() {
     const w = host.clientWidth,
       h = host.clientHeight;
     if (!w || !h) return;
-    renderer.setSize(w, h);
-    camera.aspect = w / h;
+    camera.aspect = aspect || w / h;
+    const width = Math.min(w, h * camera.aspect);
+    renderer.setSize(width, width / camera.aspect);
+    canvas.classList.toggle("pl-framed", !!aspect);
     camera.updateProjectionMatrix();
     const last = distance;
     // Leave space for the deep exposed edge of mountain scenes.
@@ -196,7 +229,55 @@ export function createScene(
   }
   const observer = new ResizeObserver(resize);
   observer.observe(host);
+  let animation = 0;
+  let destination: Shot | undefined;
+  function stop() {
+    destination = undefined;
+    cancelAnimationFrame(animation);
+  }
+  controls.addEventListener("start", stop);
+  function fly(shot: Shot) {
+    stop();
+    destination = shot;
+    const from = controls.target.clone();
+    const offset = camera.position.clone().sub(from);
+    const startAngle = Math.atan2(-offset.x, -offset.y);
+    const delta =
+      T.MathUtils.euclideanModulo(
+        T.MathUtils.degToRad(shot.bearing) - startAngle + Math.PI,
+        2 * Math.PI,
+      ) - Math.PI;
+    const startTilt = controls.getPolarAngle();
+    const start = performance.now();
+    const duration = matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? 0
+      : 620;
+    function step(now: number) {
+      const t = duration ? T.MathUtils.smoothstep(now - start, 0, duration) : 1;
+      const b = startAngle + delta * t;
+      const a = T.MathUtils.lerp(startTilt, T.MathUtils.degToRad(shot.tilt), t);
+      const d = T.MathUtils.lerp(
+        offset.length(),
+        shot.position.distanceTo(shot.target),
+        t,
+      );
+      controls.target.lerpVectors(from, shot.target, t);
+      camera.position
+        .set(
+          -Math.sin(b) * Math.sin(a),
+          -Math.cos(b) * Math.sin(a),
+          Math.cos(a),
+        )
+        .multiplyScalar(d)
+        .add(controls.target);
+      controls.update();
+      if (t < 1) animation = requestAnimationFrame(step);
+      else destination = undefined;
+    }
+    step(start);
+  }
   function reset(detail = false) {
+    stop();
     const [x, y] = frame.points[Math.floor(frame.points.length * 0.48)];
     const z = (elevation(h, x, y) - center) * scale;
     if (detail) controls.target.set(x, y, z * model.scale.z);
@@ -229,14 +310,22 @@ export function createScene(
           center,
           scale,
           floor,
-          parkMap?.zones,
+          parkMap,
         );
+        if (world)
+          feather(
+            miniature.surface,
+            world.first.texture,
+            world.ratio,
+            world.active,
+          );
         scene.add(miniature.group);
       }
       if (miniature) miniature.group.visible = !alpine;
       const active = alpine ? undefined : miniature;
       active?.update(height, settings.layers);
       land.material = active?.surface ?? photo;
+      world?.update(alpine, settings.layers, height);
       sun.color.set(alpine ? 0xfff2de : 0xffe6bf);
       sun.intensity = alpine ? 2.1 : 2.4;
       const grain = active?.wood ?? null;
@@ -281,10 +370,111 @@ export function createScene(
     draw();
     return miniature?.available;
   }
+  // Render directly into the drawing buffer, then restore the interactive
+  // viewport before the browser paints. A separate camera leaves orbit state intact.
+  function snapshot(longEdge: number, shot?: Shot, credits?: string) {
+    if (!shot && destination) {
+      camera.position.copy(destination.position);
+      controls.target.copy(destination.target);
+      stop();
+      controls.update();
+    }
+    const view = camera.clone();
+    if (shot) {
+      view.position.copy(shot.position);
+      view.lookAt(shot.target);
+    }
+    const width = Math.round(longEdge * Math.min(1, view.aspect));
+    const height = Math.round(longEdge / Math.max(1, view.aspect));
+    const size = renderer.getSize(new T.Vector2());
+    const ratio = renderer.getPixelRatio();
+    const strokes = [line, rim, ghost];
+    const widths = strokes.map((s) => s.material.linewidth);
+    try {
+      renderer.setDrawingBufferSize(width, height, 1);
+      const gl = renderer.getContext();
+      if (gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height)
+        throw new Error("Unsupported render size");
+      strokes.forEach(
+        (s, i) =>
+          (s.material.linewidth = widths[i] * Math.max(0.45, longEdge / 1000)),
+      );
+      present(
+        shot ? shot.name !== "Miniature" : extended,
+        view.position.distanceTo(shot?.target ?? controls.target),
+        view,
+      );
+      renderer.render(scene, view);
+      const output = document.createElement("canvas");
+      output.width = width;
+      output.height = height;
+      const ctx = output.getContext("2d")!;
+      const alpine = current.style === "Alpine";
+      const gradient = alpine
+        ? ctx.createLinearGradient(0, 0, 0, height)
+        : ctx.createRadialGradient(
+            width * 0.45,
+            height * 0.32,
+            0,
+            width * 0.45,
+            height * 0.32,
+            longEdge * 0.9,
+          );
+      gradient.addColorStop(0, alpine ? "#cbdbe1" : "#faf7ee");
+      gradient.addColorStop(1, alpine ? "#eeeadb" : "#dbd1bf");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, width, height);
+      ctx.shadowColor = "#16262036";
+      ctx.shadowBlur = longEdge * 0.023;
+      ctx.shadowOffsetY = longEdge * 0.024;
+      ctx.drawImage(canvas, 0, 0);
+      if (credits) {
+        ctx.shadowColor = "transparent";
+        const font = width / 132;
+        ctx.font = font + "px sans-serif";
+        ctx.fillStyle = "#fffefaeb";
+        ctx.fillRect(0, height - font * 2, width, font * 2);
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#383d38";
+        ctx.fillText(credits, width / 2, height - font * 0.65, width * 0.97);
+      }
+      return output;
+    } finally {
+      renderer.setDrawingBufferSize(size.x, size.y, ratio);
+      strokes.forEach((s, i) => (s.material.linewidth = widths[i]));
+      present(extended, controls.getDistance());
+      renderer.render(scene, camera);
+    }
+  }
   return {
+    fly,
+    hasLandscape: !!world,
+    setLandscape(value: boolean) {
+      extended = !!world && value;
+      draw();
+    },
+    get aspect() {
+      return camera.aspect;
+    },
+    snapshot,
+    setAspect(value: number) {
+      stop();
+      aspect = value;
+      resize();
+    },
+    scout() {
+      stop();
+      const terrain = h.map((v) => (v - center) * scale);
+      const levels = regions?.map((r) => ({
+        extent: r.extent,
+        heights: r.heights.map((z) => (z - center) * scale * model.scale.z),
+      }));
+      return scout(route, terrain, floor, model.scale.z, camera.aspect, levels);
+    },
     apply,
     reset,
     zoom: (factor: number) => {
+      stop();
       camera.position
         .sub(controls.target)
         .multiplyScalar(factor)
@@ -292,6 +482,7 @@ export function createScene(
       controls.update();
     },
     dispose() {
+      stop();
       observer.disconnect();
       cancelAnimationFrame(pending);
       controls.dispose();
@@ -307,6 +498,7 @@ export function createScene(
       overlay?.material.map?.dispose();
       overlay?.material.dispose();
       texture.dispose();
+      world?.dispose();
       miniature?.dispose();
       sun.shadow.dispose();
       renderer.dispose();
