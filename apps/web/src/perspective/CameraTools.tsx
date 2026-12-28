@@ -22,7 +22,7 @@ export function CameraTools({
     setLandscape(enabled && scene.hasLandscape);
     scene.setLandscape(enabled);
   }
-  const [aspect, setAspect] = useState(0);
+  const [aspect, setAspect] = useState(scene.frameAspect);
   const [edge, setEdge] = useState(3840);
   const [previews, setPreviews] = useState<Preview[]>([]);
   const [busy, setBusy] = useState(false);

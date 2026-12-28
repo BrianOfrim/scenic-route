@@ -28,7 +28,10 @@ export async function loadRegions(
   tiles?: Promise<string>,
 ) {
   return Promise.all(
-    extents.map(async (extent) => {
+    extents.map(async (requested) => {
+      // Keep the outer ring inside the north and south limits of Web Mercator.
+      const limit = (2 * Math.min(frame.cy, 1 - frame.cy)) / frame.width;
+      const extent = Math.min(requested, limit);
       const width = frame.width * extent;
       const region = { ...frame, width, meters: frame.meters * extent };
       const zoom = (count: number) =>

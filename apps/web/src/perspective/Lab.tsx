@@ -1,6 +1,8 @@
-import { loadRegions } from "./surroundings";
+import { RouteGallery } from "./RouteGallery";
+import { loadLandscape, routes } from "./routes";
+import type { Shot } from "./scout";
 import { CameraTools } from "./CameraTools";
-import { features, parkMask, tileTemplate } from "./parks";
+import { features } from "./parks";
 import { defaults, details, type Layers, type Detail } from "./nature";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -10,34 +12,8 @@ import {
   type Settings,
   type View,
 } from "./scene";
-import { imageSize, raster, readTrack } from "./terrain";
-import big from "../../../../examples/canadian-routes/parks-big-beehive.gpx?raw";
-import ice from "../../../../examples/canadian-routes/icefields-parkway.gpx?raw";
-import cabot from "../../../../examples/canadian-routes/cabot-trail.gpx?raw";
-import canal from "../../../../examples/canadian-routes/ottawa-rideau-canal-west.gpx?raw";
 import "./lab.css";
 
-const routes = [
-  { name: "Big Beehive", place: "Banff • Alberta", km: "2.7", xml: big },
-  {
-    name: "Icefields Parkway",
-    place: "Canadian Rockies • Alberta",
-    km: "228",
-    xml: ice,
-  },
-  {
-    name: "Cabot Trail",
-    place: "Cape Breton • Nova Scotia",
-    km: "294",
-    xml: cabot,
-  },
-  {
-    name: "Rideau Canal Western Pathway",
-    place: "Ottawa • Ontario",
-    km: "8.1",
-    xml: canal,
-  },
-];
 const hints = {
   Alpine: "Aerial imagery",
   Diorama: "Miniature landscape",
@@ -63,6 +39,14 @@ export function Lab() {
   const [hasTiles, setHasTiles] = useState(false);
   const [mapState, setMapState] = useState<"ready" | "unavailable">();
   const track = routes[route];
+  const [gallery, setGallery] = useState(false);
+  const [detailsForRoute, setDetailsForRoute] = useState<{
+    name: string;
+    km: string;
+    id: string;
+  }>();
+  const pendingShot = useRef<Shot | undefined>(undefined);
+  const info = detailsForRoute?.id === track.id ? detailsForRoute : track;
   useEffect(() => {
     const controller = new AbortController();
     const signal = controller.signal;
@@ -70,17 +54,9 @@ export function Lab() {
     setMapState(undefined);
     setHasTiles(false);
     async function load() {
-      const frame = readTrack(track.xml);
-      const tiles = frame.meters <= 10000 ? tileTemplate(signal) : undefined;
-      const [heights, image, parkMap, regions] = await Promise.all([
-        raster(frame, false, signal),
-        raster(frame, true, signal),
-        tiles
-          ? parkMask(frame, imageSize, signal, tiles).catch(() => undefined)
-          : undefined,
-        loadRegions(frame, signal, tiles).catch(() => undefined),
-      ]);
-      if (signal.aborted) return;
+      const { frame, heights, image, parkMap, regions, name, km } =
+        await loadLandscape(track, signal);
+      setDetailsForRoute({ name, km, id: track.id });
       setHasTiles(!!parkMap || !!regions?.some((r) => r.water));
       if (frame.meters <= 10000) setMapState(parkMap ? "ready" : "unavailable");
       scene.current = createScene(
@@ -92,6 +68,11 @@ export function Lab() {
         parkMap,
         regions,
       );
+      if (pendingShot.current) {
+        scene.current.setAspect(1.5);
+        scene.current.fly(pendingShot.current);
+        pendingShot.current = undefined;
+      }
       setMessage("");
     }
     load().catch((error) => {
@@ -119,9 +100,9 @@ export function Lab() {
         <div className="pl-host" ref={host} />
         <header>
           <div className="pl-label">
-            {track.place} &nbsp; / &nbsp; {track.km} km
+            {track.place} &nbsp; / &nbsp; {info.km && <span>{info.km} km</span>}
           </div>
-          <h1>{track.name}</h1>
+          <h1>{info.name}</h1>
         </header>
         <div
           className="pl-north"
@@ -178,14 +159,14 @@ export function Lab() {
               <a href="https://openmaptiles.org">© OpenMapTiles</a> ·{" "}
             </>
           )}
-          {route === 0 && (
+          {track.parks && (
             <a href="https://open.canada.ca/en/open-government-licence-canada">
               Parks Canada · OGL Canada
             </a>
           )}
-          {(route !== 0 || hasTiles) && (
+          {(!track.parks || hasTiles) && (
             <>
-              {route === 0 && " · "}
+              {track.parks && " · "}
               <a href="https://www.openstreetmap.org/copyright">
                 © OpenStreetMap contributors
               </a>
@@ -219,16 +200,40 @@ export function Lab() {
           id="pl-route"
           value={route}
           onChange={(e) => {
+            pendingShot.current = undefined;
             setRoute(Number(e.target.value));
             setSettings({ ...settings, height: 1 });
           }}
         >
           {routes.map((r, i) => (
-            <option key={r.name} value={i}>
-              {r.name}
+            <option key={r.id} value={i}>
+              {r.id === track.id ? info.name : r.name}
             </option>
           ))}
         </select>
+        <button className="pl-gallery-open" onClick={() => setGallery(true)}>
+          Route testing gallery
+        </button>
+        {gallery && (
+          <RouteGallery
+            settings={settings}
+            onClose={() => setGallery(false)}
+            onSelect={(index, style, shot) => {
+              setGallery(false);
+              pendingShot.current = shot;
+              setSettings({
+                ...settings,
+                style,
+                layers: defaults,
+                height: 1,
+                mode: "Ghosted",
+                osm: false,
+              });
+              setRoute(index);
+              setRetry(retry + 1);
+            }}
+          />
+        )}
         <h2 className="pl-label">Style</h2>
         <div className="pl-options">
           {styles.map((style) => (
@@ -249,7 +254,7 @@ export function Lab() {
           <CameraTools
             scene={scene.current}
             settings={settings}
-            title={track.name}
+            title={info.name}
             credits={() => credits.current?.innerText ?? ""}
           />
         )}

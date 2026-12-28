@@ -112,13 +112,19 @@ export function pine(distant = false) {
 
 // Leave the route unobstructed by the miniature scenery, including on
 // switchbacks and between sparsely sampled GPS fixes.
-function clearing(track: Point[], n: number, scale: number) {
+function clearing(track: Point[], n: number, scale: number, breaks: number[]) {
   const c = document.createElement("canvas");
   c.width = c.height = n;
   const ctx = c.getContext("2d")!;
   ctx.lineWidth = Math.min(0.026, 16 * scale) * n;
   ctx.lineJoin = ctx.lineCap = "round";
-  for (const [x, y] of track) ctx.lineTo(((1 + x) * n) / 2, ((1 - y) * n) / 2);
+  const starts = new Set(breaks);
+  track.forEach(([x, y], index) => {
+    ctx[starts.has(index) ? "moveTo" : "lineTo"](
+      ((1 + x) * n) / 2,
+      ((1 - y) * n) / 2,
+    );
+  });
   ctx.stroke();
   return ctx.getImageData(0, 0, n, n).data;
 }
@@ -143,6 +149,7 @@ export function makeDiorama(
   scale: number,
   floor: number,
   parkMap?: ParkMap,
+  breaks: number[] = [],
 ) {
   const { texture, cover, n, data, pixels, available } = paint(
     source,
@@ -177,7 +184,7 @@ export function makeDiorama(
     );
 
   function addDetails(treeScale: number) {
-    const clear = clearing(track, n, scale);
+    const clear = clearing(track, n, scale, breaks);
     // A stable seed keeps the same miniature forest across camera and style changes.
     let seed = 3187;
     const random = () =>

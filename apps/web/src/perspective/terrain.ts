@@ -13,7 +13,7 @@ export function project(lon: number, lat: number): Point {
   ];
 }
 
-export function frame(track: Point[]) {
+export function frame(track: Point[], breaks: number[] = []) {
   const xs = track.map((p) => p[0]),
     ys = track.map((p) => p[1]);
   const left = Math.min(...xs),
@@ -29,20 +29,35 @@ export function frame(track: Point[]) {
     (2 * (x - cx)) / width,
     (2 * (cy - y)) / width,
   ]);
-  return { cx, cy, width, meters, points };
+  return { cx, cy, width, meters, points, breaks };
 }
 export type Frame = ReturnType<typeof frame>;
 
 export function readTrack(xml: string) {
-  const nodes = new DOMParser()
-    .parseFromString(xml, "application/xml")
-    .querySelectorAll("trkpt");
-  if (nodes.length < 2) throw new Error("The sample track is missing.");
-  return frame(
-    Array.from(nodes, (p) =>
-      project(Number(p.getAttribute("lon")), Number(p.getAttribute("lat"))),
+  const doc = new DOMParser().parseFromString(xml, "application/xml");
+  const track: Point[] = [];
+  const breaks: number[] = [];
+  for (const segment of doc.querySelectorAll("trkseg")) {
+    const nodes = segment.querySelectorAll("trkpt");
+    if (nodes.length < 2) continue;
+    if (track.length) breaks.push(track.length);
+    for (const node of nodes) {
+      track.push([
+        Number(node.getAttribute("lat")),
+        Number(node.getAttribute("lon")),
+      ]);
+    }
+  }
+  const km = trackDistanceM(track, breaks) / 1000;
+  if (!(km > 0)) throw new Error("The sample track is missing.");
+  return {
+    ...frame(
+      track.map(([lat, lon]) => project(lon, lat)),
+      breaks,
     ),
-  );
+    name: doc.querySelector("metadata name, trk name")?.textContent?.trim(),
+    km: String(Number(km.toFixed(1))),
+  };
 }
 
 async function tile(url: string, signal: AbortSignal) {
@@ -108,11 +123,13 @@ export async function raster(
   const jobs: Promise<void>[] = [];
   for (let y = top; y < y0 + size; y++)
     for (let x = left; x < x0 + size; x++) {
+      // Surroundings can cross the antimeridian even when the route stays inland.
+      const column = ((x % n) + n) % n;
       const url = photo
         ? "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/" +
-          [z, y, x].join("/")
+          [z, y, column].join("/")
         : "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/" +
-          [z, x, y].join("/") +
+          [z, column, y].join("/") +
           ".png";
       jobs.push(
         tile(url, signal).then((image) => {
@@ -238,3 +255,4 @@ export function heightBeyond(
   );
   return sample + (edge - coarseEdge) * (1 - blend * blend * (3 - 2 * blend));
 }
+import { trackDistanceM } from "../poster/crop";

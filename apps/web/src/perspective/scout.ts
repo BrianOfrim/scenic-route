@@ -28,21 +28,28 @@ const tangent = Math.tan(MathUtils.degToRad(fieldOfView / 2));
 const clamp = (v: number) => MathUtils.clamp(v, 0, 1);
 
 // Sample by horizontal distance so dense GPS fixes don't dominate the score.
-function samples(route: number[], height: number) {
+function samples(route: number[], height: number, breaks: Set<number>) {
   const points: Vector3[] = [];
   const lengths = [0];
   for (let i = 0; i < route.length; i += 3) {
     const p = new Vector3(route[i], route[i + 1], route[i + 2] * height);
     if (i)
       lengths.push(
-        lengths.at(-1)! + Math.hypot(p.x - route[i - 3], p.y - route[i - 2]),
+        lengths.at(-1)! +
+          (breaks.has(i)
+            ? 0
+            : Math.hypot(p.x - route[i - 3], p.y - route[i - 2])),
       );
     points.push(p);
   }
   let j = 1;
+  const starts = new Set<number>();
   const spaced = Array.from({ length: 201 }, (_, i) => {
     const d = (lengths.at(-1)! * i) / 200;
-    while (j < points.length - 1 && lengths[j] < d) j++;
+    while (j < points.length - 1 && lengths[j] < d) {
+      j++;
+      if (breaks.has(j)) starts.add(i);
+    }
     return points[j - 1]
       .clone()
       .lerp(
@@ -50,7 +57,7 @@ function samples(route: number[], height: number) {
         (d - lengths[j - 1]) / (lengths[j] - lengths[j - 1] || 1),
       );
   });
-  return { points, spaced };
+  return { points, spaced, starts };
 }
 
 // Test the sightline against the same triangulated height field used for draping.
@@ -94,9 +101,10 @@ export function scout(
   height: number,
   aspect: number,
   levels?: HeightLevel[],
+  breaks = new Set<number>(),
 ) {
   const terrain = heights.map((z) => z * height);
-  const { points, spaced } = samples(route, height);
+  const { points, spaced, starts } = samples(route, height, breaks);
   const journey = spaced[200].clone().sub(spaced[0]);
   if (journey.length() < 0.15) journey.copy(spaced[40]).sub(spaced[0]);
   journey.setZ(0).normalize();
@@ -167,7 +175,7 @@ export function scout(
           py = 0,
           relief = 0;
         const cells = new Set<number>();
-        for (const p of spaced) {
+        for (const [index, p] of spaced.entries()) {
           const depth = (distance - p.dot(back)) * tangent;
           const x = (p.dot(right) - target.dot(right)) / (depth * aspect);
           const y = (p.dot(up) - target.dot(up)) / depth;
@@ -175,7 +183,7 @@ export function scout(
           xmax = Math.max(xmax, x);
           ymin = Math.min(ymin, y);
           ymax = Math.max(ymax, y);
-          if (cells.size) travel += Math.hypot((x - px) * aspect, y - py);
+          if (index && !starts.has(index)) travel += Math.hypot((x - px) * aspect, y - py);
           cells.add(Math.floor((x + 1) * 24) + 64 * Math.floor((y + 1) * 24));
           px = x;
           py = y;

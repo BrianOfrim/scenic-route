@@ -5,8 +5,8 @@ import type { Layers } from "./nature";
 import { makeDiorama } from "./diorama";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { Line2 } from "three/examples/jsm/lines/Line2.js";
-import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
+import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { divisions, drape, elevation, type Frame } from "./terrain";
 
@@ -64,8 +64,10 @@ export function createScene(
   onView: (view: View) => void,
   parkMap?: ParkMap,
   regions?: Region[],
+  sharedRenderer?: T.WebGLRenderer,
 ) {
-  const renderer = new T.WebGLRenderer({ alpha: true, antialias: true });
+  const renderer =
+    sharedRenderer ?? new T.WebGLRenderer({ alpha: true, antialias: true });
   const canvas = renderer.domElement;
   host.append(canvas);
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -102,7 +104,15 @@ export function createScene(
   let lo = Infinity;
   for (const v of h) lo = Math.min(lo, v);
   const scale = 2 / frame.meters;
-  const route = drape(frame.points, h);
+  const route: number[] = [];
+  const breaks = new Set<number>();
+  let start = 0;
+  for (const end of [...frame.breaks, frame.points.length]) {
+    if (start) breaks.add(route.length);
+    const path = drape(frame.points.slice(start, end), h);
+    for (const coordinate of path) route.push(coordinate);
+    start = end;
+  }
   const center =
     (route.reduce((sum, v, i) => (i % 3 === 2 ? sum + v : sum), 0) * 3) /
     route.length;
@@ -153,7 +163,12 @@ export function createScene(
   }
   for (let i = 2; i < route.length; i += 3)
     route[i] = (route[i] - center) * scale;
-  const lineGeo = new LineGeometry().setPositions(route);
+  const segments: number[] = [];
+  for (let i = 3; i < route.length; i += 3) {
+    if (breaks.has(i)) continue;
+    for (let j = i - 3; j < i + 3; j++) segments.push(route[j]);
+  }
+  const lineGeo = new LineSegmentsGeometry().setPositions(segments);
   function stroke(width: number, hex: number) {
     const material = new LineMaterial({
       color: hex,
@@ -161,7 +176,7 @@ export function createScene(
       transparent: true,
       depthWrite: false,
     });
-    const line = new Line2(lineGeo, material);
+    const line = new LineSegments2(lineGeo, material);
     line.renderOrder = model.children.length;
     model.add(line);
     return line;
@@ -311,6 +326,7 @@ export function createScene(
           scale,
           floor,
           parkMap,
+          frame.breaks,
         );
         if (world)
           feather(
@@ -442,8 +458,11 @@ export function createScene(
     } finally {
       renderer.setDrawingBufferSize(size.x, size.y, ratio);
       strokes.forEach((s, i) => (s.material.linewidth = widths[i]));
-      present(extended, controls.getDistance());
-      renderer.render(scene, camera);
+      // Gallery scenes are disposed immediately after their single snapshot.
+      if (!sharedRenderer) {
+        present(extended, controls.getDistance());
+        renderer.render(scene, camera);
+      }
     }
   }
   return {
@@ -455,6 +474,9 @@ export function createScene(
     },
     get aspect() {
       return camera.aspect;
+    },
+    get frameAspect() {
+      return aspect;
     },
     snapshot,
     setAspect(value: number) {
@@ -469,7 +491,15 @@ export function createScene(
         extent: r.extent,
         heights: r.heights.map((z) => (z - center) * scale * model.scale.z),
       }));
-      return scout(route, terrain, floor, model.scale.z, camera.aspect, levels);
+      return scout(
+        route,
+        terrain,
+        floor,
+        model.scale.z,
+        camera.aspect,
+        levels,
+        breaks,
+      );
     },
     apply,
     reset,
@@ -501,7 +531,7 @@ export function createScene(
       world?.dispose();
       miniature?.dispose();
       sun.shadow.dispose();
-      renderer.dispose();
+      if (!sharedRenderer) renderer.dispose();
       canvas.remove();
     },
   };
