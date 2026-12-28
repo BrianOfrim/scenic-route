@@ -2,7 +2,7 @@ import { RouteGallery } from "./RouteGallery";
 import { loadLandscape, routes } from "./routes";
 import type { Shot } from "./scout";
 import { CameraTools } from "./CameraTools";
-import { features } from "./parks";
+import { features, microsoftFeature } from "./parks";
 import { defaults, details, type Layers, type Detail } from "./nature";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -37,6 +37,7 @@ export function Lab() {
   const [view, setView] = useState<View>({ angle: 50, bearing: 0, zoom: 1 });
   const [message, setMessage] = useState("Loading landscape…");
   const [hasTiles, setHasTiles] = useState(false);
+  const [microsoftCount, setMicrosoftCount] = useState(0);
   const [mapState, setMapState] = useState<"ready" | "unavailable">();
   const track = routes[route];
   const [gallery, setGallery] = useState(false);
@@ -53,11 +54,13 @@ export function Lab() {
     setMessage("Loading landscape…");
     setMapState(undefined);
     setHasTiles(false);
+    setMicrosoftCount(0);
     async function load() {
       const { frame, heights, image, parkMap, regions, name, km } =
         await loadLandscape(track, signal);
       setDetailsForRoute({ name, km, id: track.id });
       setHasTiles(!!parkMap || !!regions?.some((r) => r.water));
+      setMicrosoftCount(parkMap?.microsoftCount ?? 0);
       if (frame.meters <= 10000) setMapState(parkMap ? "ready" : "unavailable");
       scene.current = createScene(
         host.current!,
@@ -159,12 +162,25 @@ export function Lab() {
               <a href="https://openmaptiles.org">© OpenMapTiles</a> ·{" "}
             </>
           )}
+          {microsoftCount > 0 &&
+            (settings.style === "Diorama" || settings.osm) && (
+              <>
+                <a href="https://github.com/microsoft/CanadianBuildingFootprints">
+                  © Microsoft Canadian Building Footprints
+                </a>{" "}
+                (
+                <a href="https://opendatacommons.org/licenses/odbl/1-0/">
+                  ODbL
+                </a>
+                ) ·{" "}
+              </>
+            )}
           {track.parks && (
             <a href="https://open.canada.ca/en/open-government-licence-canada">
               Parks Canada · OGL Canada
             </a>
           )}
-          {(!track.parks || hasTiles) && (
+          {((!track.parks && !track.local) || hasTiles) && (
             <>
               {track.parks && " · "}
               <a href="https://www.openstreetmap.org/copyright">
@@ -325,17 +341,24 @@ export function Lab() {
                   setSettings({ ...settings, osm: e.target.checked })
                 }
               />
-              OSM features
+              {microsoftCount ? "OSM & Microsoft features" : "OSM features"}
             </label>
             {settings.osm && (
               <>
                 <ul>
-                  {features.map(({ label, color }) => (
-                    <li key={label}>
-                      <span style={{ backgroundColor: color }} />
-                      {label}
-                    </li>
-                  ))}
+                  {features
+                    .filter(
+                      (feature) =>
+                        feature !== microsoftFeature || microsoftCount > 0,
+                    )
+                    .map((feature) => (
+                      <li key={feature.label}>
+                        <span style={{ backgroundColor: feature.color }} />
+                        {feature.label}
+                        {feature === microsoftFeature &&
+                          ` (${microsoftCount.toLocaleString()})`}
+                      </li>
+                    ))}
                 </ul>
                 <label htmlFor="pl-opacity">
                   Overlay opacity{" "}

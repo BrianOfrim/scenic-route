@@ -1,5 +1,6 @@
 import { classifyRings, VectorTile } from "@mapbox/vector-tile";
 import { PbfReader } from "pbf";
+import { camroseBuildings, intersectsCamrose } from "./camrose";
 import type { Frame, Point } from "./terrain";
 
 export const PARK = 1;
@@ -22,8 +23,10 @@ const categories = {
   water: { label: "Water", color: "#19bafa", zone: BLOCKED },
   roads: { label: "Roads & paths", color: "#fff9dc", zone: BLOCKED },
   buildings: { label: "Buildings", color: "#ff719b", zone: BLOCKED },
+  microsoft: { label: "Microsoft buildings", color: "#ab87ff", zone: BLOCKED },
 };
 export const features = Object.values(categories);
+export const microsoftFeature = categories.microsoft;
 
 export function featureFor(layer: string, kind: string, sub: string) {
   if (layer === "building") return categories.buildings;
@@ -60,6 +63,7 @@ export type Structure = {
   colour?: string;
 };
 export type ParkMap = {
+  microsoftCount: number;
   structures: Structure[];
   zones: Uint8Array;
   water: Uint8Array;
@@ -256,10 +260,51 @@ async function readMap(
   for (let y = Math.floor(top); y < top + span; y++)
     for (let x = Math.floor(left); x < left + span; x++) jobs.push(draw(x, y));
   await Promise.all(jobs);
+  let microsoftCount = 0;
+  if (!waterOnly && intersectsCamrose(frame)) {
+    // Preserve mapped buildings (including hidden parts), water and road
+    // corridors. Use a finer mask than the tree setback on wider scenes.
+    const occupied = layer();
+    const size = Math.min(4096, Math.max(n, Math.ceil(frame.meters)));
+    occupied.canvas.width = occupied.canvas.height = size;
+    occupied.scale(size / n, size / n);
+    occupied.drawImage(water.canvas, 0, 0);
+    for (const category of [categories.buildings, categories.roads]) {
+      occupied.lineWidth =
+        (category === categories.buildings ? 6 : 2) / metersPerPixel;
+      for (const { path, polygon } of groups[features.indexOf(category)]) {
+        if (polygon) occupied.fill(path, "evenodd");
+        occupied.stroke(path);
+      }
+    }
+    const extra = await camroseBuildings(frame, occupied, signal).catch(
+      (error) => {
+        signal.throwIfAborted();
+        console.warn("Camrose building data unavailable", error);
+        return [];
+      },
+    );
+    microsoftCount = extra.length;
+    blocked.lineWidth = Math.max(1, 10 / metersPerPixel);
+    for (const building of extra) {
+      const path = new Path2D();
+      for (const [x, y] of building.rings[0])
+        path.lineTo(((1 + x) * n) / 2, ((1 - y) * n) / 2);
+      path.closePath();
+      blocked.fill(path);
+      blocked.stroke(path);
+      groups[features.indexOf(categories.microsoft)].push({
+        path,
+        polygon: true,
+      });
+      structures.push(building);
+    }
+  }
   const alpha = water.getImageData(0, 0, n, n).data;
   const coverage = new Uint8Array(n * n);
   for (let i = 0; i < coverage.length; i++) coverage[i] = alpha[i * 4 + 3];
   const result = {
+    microsoftCount,
     structures,
     water: coverage,
     overlay: () => drawFeatures(groups, n),

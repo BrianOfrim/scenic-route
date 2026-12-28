@@ -3,7 +3,10 @@ import { loadRegions } from "./surroundings";
 import { imageSize, raster, readTrack } from "./terrain";
 
 const files = import.meta.glob<string>(
-  "../../../../examples/canadian-routes/*.gpx",
+  [
+    "../../../../examples/canadian-routes/*.gpx",
+    "../../../../data/perspective-lab/*.gpx",
+  ],
   {
     query: "?raw",
     import: "default",
@@ -44,14 +47,18 @@ export const routes = Object.entries(files)
       .at(-1)!
       .replace(/\.gpx$/, "");
     const sample = samples.find((r) => r.id === id);
+    const local = path.includes("/data/perspective-lab/");
     return {
       id,
       load,
-      name: sample?.name ?? id.replaceAll("-", " "),
-      place: sample?.place ?? "Canada",
+      name: local ? id : (sample?.name ?? id.replaceAll("-", " ")),
+      place: local ? "Local activity" : (sample?.place ?? "Canada"),
       km: sample?.km,
+      local,
       parks: id.startsWith("parks-"),
-      order: sample ? samples.indexOf(sample) : samples.length,
+      order: sample
+        ? samples.indexOf(sample)
+        : samples.length + (local ? 0 : 1),
     };
   })
   .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
@@ -77,7 +84,10 @@ export async function loadLandscape(track: Route, signal: AbortSignal) {
     image,
     parkMap,
     regions,
-    name: track.order < samples.length ? track.name : frame.name || track.name,
+    name:
+      track.order < samples.length || track.local
+        ? track.name
+        : frame.name || track.name,
     km: track.km ?? frame.km,
   };
 }
