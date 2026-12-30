@@ -7,7 +7,7 @@ import { GEOGRAPHY_BUCKETS, GEOGRAPHY_VERSION, automaticGeographyAllowance, load
 import { beginGeneration } from "../gallery/generationState";
 import { ThemeExamples } from "./ThemeExamples";
 import { locationCaption, locationInput } from "./location";
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
   fetchPosterCapabilities,
   fetchPosterQuota,
@@ -716,6 +716,7 @@ type Props = {
   }) => void;
   onBindGeoEdit?: (handler: (edit: GeoEdit) => void) => void;
   onRouteOnlyChange?: (routeOnly: boolean) => void;
+  stage: HTMLElement | null;
   refineFrom?: PosterRecord | null;
   dismissPoi?: { name: string; nonce: number } | null;
   dismissArea?: { name: string; nonce: number } | null;
@@ -728,12 +729,14 @@ type Props = {
   renameLandmark?: { name: string; next: string; nonce: number } | null;
   onHighlightChange?: (highlight: { kind: "area" | "trail" | "poi"; name: string } | null) => void;
   /** Fires once background requests and their gallery placeholders are registered. */
-  onGenerationStarted?: () => void;
+  onGenerationStarted?: (copy?: PosterRecord) => void;
   touchUi?: boolean;
   sheetSnap?: PosterSheetSnap | null;
   onSheetSnapChange?: (snap: PosterSheetSnap) => void;
   onSheetHeightChange?: (heightPx: number) => void;
 };
+
+const PerspectiveStudio = lazy(() => import("../perspective/PerspectiveStudio"));
 
 export function PosterPanel({
   activityId,
@@ -755,7 +758,8 @@ export function PosterPanel({
   onGeoMaskChange,
   onBindGeoEdit,
   onRouteOnlyChange,
-  refineFrom,
+  stage,
+  refineFrom: source,
   dismissPoi,
   dismissArea,
   dismissTrail,
@@ -778,10 +782,19 @@ export function PosterPanel({
     return { ...item, ...remote, nearRouteM: remote.nearRouteM ?? item.nearRouteM };
   });
   const printSubmissions = useRef(new Map<Theme, { key: string; id: string }>());
+  const savedPerspective = source?.styleId === "perspective" ? source : undefined;
+  const refineFrom = savedPerspective ? null : source;
+  const [perspectiveEnabled, setPerspectiveEnabled] = useState(false);
+  const [perspectiveOpen, setPerspectiveOpen] = useState(!!savedPerspective);
+  const [startedPerspective, setStartedPerspective] = useState(!!savedPerspective);
+  const [savingPerspective, setSavingPerspective] = useState(false);
   const [selectionLimit, setSelectionLimit] = useState<number>(MAX_THEME_SELECTIONS);
   useEffect(() => {
     let cancelled = false;
-    fetchPosterQuota().then(quota => { if (!cancelled) setSelectionLimit(quota.imageLimits.selections ?? Infinity); }).catch(() => {});
+    fetchPosterQuota().then(quota => { if (!cancelled) {
+      setSelectionLimit(quota.imageLimits.selections ?? Infinity);
+      setPerspectiveEnabled(!!quota.perspectiveEnabled);
+    } }).catch(() => {});
     return () => { cancelled = true; };
   }, []);
   const selectionLimitMessage = `Choose up to ${selectionLimit} AI theme and palette combinations.`;
@@ -1034,8 +1047,10 @@ export function PosterPanel({
             setSportOverride(null);
             setDistanceOverrideMeters(null);
             setSuggestedLocation("");
-            setCropStart(0);
-            setCropEnd(Math.max(1, next.latlng.length - 1));
+            const crop = savedPerspective?.perspective?.camera.crop;
+            const [start, end] = clampCrop(next.latlng.length, crop?.[0] ?? 0, crop?.[1] ?? next.latlng.length - 1);
+            setCropStart(start);
+            setCropEnd(end);
             setPlacesEdited(false);
             setStatIds(DEFAULT_STAT_IDS);
             setStatUnits("metric");
@@ -1193,7 +1208,7 @@ export function PosterPanel({
   }, [onBindGeoEdit, handleGeoEdit]);
 
   useEffect(() => {
-    if (geoScope !== "polygon" && geoScope !== "rectangle") return;
+    if (perspectiveOpen || (geoScope !== "polygon" && geoScope !== "rectangle")) return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target;
       if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable='true']")) return;
@@ -1217,7 +1232,7 @@ export function PosterPanel({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [geoScope]);
+  }, [geoScope, perspectiveOpen]);
 
   const stopIndexes = useMemo(() => {
     const last = Math.max(0, (context?.latlng.length ?? 1) - 1);
@@ -2282,6 +2297,8 @@ export function PosterPanel({
     const lo = nextStart === cropStart ? nextStart : snapIndex(nextStart, stopIndexes, radius);
     const hi = nextEnd === cropEnd ? nextEnd : snapIndex(nextEnd, stopIndexes, radius);
     const [start, end] = clampCrop(context.latlng.length, lo, hi);
+    // Discard a stale projection without fetching terrain as the crop handles move.
+    if (start !== cropStart || end !== cropEnd) setStartedPerspective(false);
     setCropStart(start);
     setCropEnd(end);
   }
@@ -2348,7 +2365,11 @@ export function PosterPanel({
     }
     return steps;
   }, [showOnMapStep, sheetMode]);
-  const panelTitle = context?.activity.name ?? activityLabel ?? "Create an image";
+  const panelCrop = context && showEditor ? clampCrop(context.latlng.length, cropStart, cropEnd) : undefined;
+  const savedCrop = savedPerspective?.perspective?.camera.crop;
+  const useSavedView = savedPerspective && (!panelCrop || !savedCrop ||
+    (panelCrop[0] === savedCrop[0] && panelCrop[1] === savedCrop[1]));
+  const panelTitle = context?.activity.name ?? activityLabel ?? savedPerspective?.title ?? "Create an image";
   const peekStatus =
     loading && !showEditor
       ? "Loading activity…"
@@ -2421,13 +2442,25 @@ export function PosterPanel({
     else if (dy < -48) nudgeSheet(-1);
   }
 
+  const modeSwitch = (savedPerspective || (perspectiveEnabled && showEditor)) && (
+        <div className="composer-mode sheet-from-half" role="group" aria-label="Poster view">
+          <button type="button" aria-pressed={!perspectiveOpen} disabled={busy || savingPerspective || !showEditor}
+            onClick={() => setPerspectiveOpen(false)}>Map</button>
+          <button type="button" aria-pressed={perspectiveOpen} disabled={busy || savingPerspective || (!savedPerspective && croppedLatLng.length < 2)}
+            onClick={() => {
+              setStartedPerspective(true);
+              setPerspectiveOpen(true);
+              onSheetSnapChange?.("half");
+            }}>Perspective</button>
+        </div>
+      );
+
   return (
-    <>
     <aside
       ref={panelRef}
-      className={`panel poster-panel${sheetMode ? " is-sheet" : ""}`}
+      className={`panel poster-panel${sheetMode ? " is-sheet" : ""}${perspectiveOpen ? " is-perspective" : ""}`}
       data-sheet={sheetSnap ?? undefined}
-      aria-busy={busy || undefined}
+      aria-busy={busy || savingPerspective || undefined}
     >
       {sheetMode ? (
         <div className="poster-sheet-chrome">
@@ -2443,7 +2476,7 @@ export function PosterPanel({
           <div className="poster-sheet-peek">
             <div className="poster-sheet-peek-text">
               <strong>{panelTitle}</strong>
-              {peekStatus ? (
+              {perspectiveOpen ? <p className="muted">Perspective</p> : peekStatus ? (
                 <p className="muted feature-query-block">
                   {loading && !showEditor ? <span className="spinner" aria-hidden="true" /> : null}
                   {peekStatus}
@@ -2451,7 +2484,8 @@ export function PosterPanel({
               ) : null}
             </div>
           </div>
-          {showEditor && context && sheetSnap !== "peek" && (
+          {modeSwitch}
+          {!perspectiveOpen && showEditor && context && sheetSnap !== "peek" && (
             <>
             <nav className="poster-workflow-nav" aria-label="Image editor">
               {workflowSteps.map((step) => (
@@ -2496,11 +2530,28 @@ export function PosterPanel({
             <div className="eyebrow">Composer</div>
             <strong>{panelTitle}</strong>
           </div>
-          <button type="button" className="text-btn" onClick={onClose}>
+          <button type="button" className="text-btn" disabled={savingPerspective} onClick={onClose}>
             Close
           </button>
         </div>
       )}
+      {!sheetMode && modeSwitch}
+      {startedPerspective && stage && (useSavedView || panelCrop) && (
+        <Suspense fallback={perspectiveOpen && <p className="panel-block muted">Opening Perspective…</p>}>
+          <PerspectiveStudio
+            key={useSavedView ? savedPerspective.posterId : panelCrop?.join("-")}
+            stage={stage} active={perspectiveOpen} activityId={activityId}
+            savedPoster={useSavedView ? savedPerspective : undefined}
+            crop={useSavedView ? undefined : panelCrop}
+            title={statIds.includes("title") ? title : ""}
+            subtitle={statIds.includes("location") ? location : ""}
+            stats={[subtitle, formatPeople(peopleNames)].filter(Boolean).join(" · ")}
+            onBusy={setSavingPerspective}
+            onDone={copy => onGenerationStarted?.(copy)}
+          />
+        </Suspense>
+      )}
+      {!perspectiveOpen && <>
       {loading && !showEditor && (
         <div className="panel-block sheet-from-half">
           <p className="muted feature-query-block">
@@ -3243,7 +3294,7 @@ export function PosterPanel({
             </footer>
         </>
       )}
+      </>}
     </aside>
-    </>
   );
 }

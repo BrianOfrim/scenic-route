@@ -29,6 +29,7 @@ function posterPaletteLabel(item: { styleId: string; paletteId?: string; model?:
   if (item.model === PROCEDURAL_MODEL && isTheme(item.styleId)) {
     return paletteChoices(item.styleId).find(choice => choice.id === item.paletteId)?.label ?? null;
   }
+  if (item.styleId === "perspective") return null;
   const style = styleById(item.styleId);
   if (!showsPalettePicker(style)) return null;
   return paletteChoiceLabel(style, item.paletteId ?? AUTO_PALETTE_ID);
@@ -310,9 +311,8 @@ export function Gallery({ onEditSetup, account, tabs, openPosterId = null, onOpe
   useEffect(() => {
     if (!openPosterId || loading) return;
     const poster = posters.find((item) => item.posterId === openPosterId);
-    if (poster) {
-      setActive(poster);
-    }
+    if (!poster) return;
+    setActive(poster);
     onOpenPosterHandled?.();
   }, [openPosterId, loading, posters, onOpenPosterHandled]);
 
@@ -427,7 +427,9 @@ export function Gallery({ onEditSetup, account, tabs, openPosterId = null, onOpe
 
   async function handleEditSetup(poster: PosterRecord) {
     try {
-      onEditSetup(await fetchPoster(poster.posterId));
+      const setup = await fetchPoster(poster.posterId);
+      setActive(null);
+      onEditSetup(setup);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Could not load image setup");
     }
@@ -715,7 +717,7 @@ export function Gallery({ onEditSetup, account, tabs, openPosterId = null, onOpe
               renderActions={(image) => {
                 const poster = posters.find((item) => item.posterId === image.id);
                 if (!poster) return null;
-                const procedural = poster.model === PROCEDURAL_MODEL || isTheme(poster.styleId);
+                const canRefine = poster.styleId !== "perspective" && poster.model !== PROCEDURAL_MODEL && !isTheme(poster.styleId);
                 return (
                   <GalleryActionBar
                     image={image}
@@ -723,8 +725,8 @@ export function Gallery({ onEditSetup, account, tabs, openPosterId = null, onOpe
                     onFavorite={() => void handleFavorite(poster)}
                     onDelete={() => void handleDelete(poster)}
                     svgUrl={poster.svgUrl}
-                    onVariant={procedural ? undefined : () => handleNewVariant(poster)}
-                    onRefine={procedural ? undefined : () => {
+                    onVariant={!canRefine ? undefined : () => handleNewVariant(poster)}
+                    onRefine={!canRefine ? undefined : () => {
                       setStudioFrom(poster);
                       setActive(null);
                     }}

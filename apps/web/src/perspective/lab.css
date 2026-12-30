@@ -664,3 +664,115 @@
   height: 480px;
   pointer-events: none;
 }
+
+.pl-art-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 20px;
+  margin-top: 16px;
+}
+.pl-art-view {
+  display: grid;
+  background: #e9ebe5;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.pl-art-view img {
+  grid-area: 1/1;
+  width: 100%;
+  height: min(54vh, 480px);
+  object-fit: contain;
+}
+.pl-art-controls {
+  display: grid;
+  align-content: start;
+  gap: 9px;
+}
+.pl-art-controls textarea {
+  padding: 10px;
+  min-height: 145px;
+  resize: vertical;
+  font: inherit;
+  border-radius: 8px;
+  border: 1px solid #d8dad2;
+  background: white;
+  color: inherit;
+}
+.pl-art-controls small {
+  color: #536157;
+  font-size: 13px;
+}
+.pl-art-options, .pl-art-options label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pl-art-options {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.pl-art-options input {
+  width: auto;
+}
+.pl aside .pl-art [role="alert"] {
+  color: #963d1e;
+  margin-top: 12px;
+}
+@media (max-width: 760px) {
+  .pl-art-body {
+    grid-template-columns: 1fr;
+  }
+  .pl-art-view img {
+    height: 32vh;
+  }
+}
+
+.pl-ink {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 14px 0 0;
+  padding: 0;
+  min-width: 0;
+  border: 0;
+}
+.pl-ink legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-weight: 600;
+}
+.pl .pl-ink button,
+.pl-ink label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #ced6cd;
+  border-radius: 8px;
+  background: white;
+  padding: 7px 9px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.pl .pl-ink button[aria-pressed="true"],
+.pl-ink label.custom {
+  border-color: #243e32;
+  background: #e4ede3;
+  box-shadow: inset 0 0 0 1px #243e32;
+}
+.pl-ink button span {
+  width: 24px;
+  height: 11px;
+  border: 2px solid;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px #0002;
+}
+.pl .pl-ink input {
+  width: 24px;
+  height: 22px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}

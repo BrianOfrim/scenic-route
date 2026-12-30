@@ -179,6 +179,9 @@ export function App() {
   const [importStatus, setImportStatus] = useState<ImportStatus | null>(null);
   const [importNotice, setImportNotice] = useState<ImportNotice | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [stage, setStage] = useState<HTMLElement | null>(null);
+  const [editorRevision, setEditorRevision] = useState(0);
+  const [openPosterId, setOpenPosterId] = useState<string | null>(null);
   const [posterOpen, setPosterOpen] = useState(false);
   const [routeOnly, setRouteOnly] = useState(true);
   const [refineFrom, setRefineFrom] = useState<PosterRecord | null>(null);
@@ -568,7 +571,7 @@ export function App() {
             }}
             onRemove={(ids) => handleRemove(ids)}
           />
-          <main className="stage">
+          <main className="stage" ref={setStage}>
             {basemapSelect}
             <Suspense fallback={null}>
             <MapView
@@ -619,7 +622,8 @@ export function App() {
           {posterOpen && selectedId != null ? (
             <Suspense fallback={null}>
             <PosterPanel
-              key={selectedId}
+              key={refineFrom ? `${refineFrom.posterId}:${editorRevision}` : selectedId}
+              stage={stage}
               activityId={selectedId}
               defaultPeople={defaultPeopleForUser(session)}
               activityLabel={activities.find((item) => item.id === selectedId)?.name}
@@ -645,7 +649,8 @@ export function App() {
               onGeoMaskChange={setGeoMask}
               onBindGeoEdit={bindGeoEdit}
               onRouteOnlyChange={setRouteOnly}
-              onGenerationStarted={() => {
+              onGenerationStarted={(copy) => {
+                setOpenPosterId(copy?.posterId ?? null);
                 go("/gallery");
               }}
               dismissPoi={dismissPoi}
@@ -666,11 +671,16 @@ export function App() {
       {/* Stay mounted so tab switches and in-flight generate do not refetch or blank the list. */}
       <div className="gallery-host" hidden={!showGallery} aria-hidden={!showGallery}>
         <Gallery
+          openPosterId={openPosterId}
+          onOpenPosterHandled={() => setOpenPosterId(null)}
           account={profileMenu}
           tabs={<AppTabs active="gallery" isMobile={isMobile} onSelect={selectTab} />}
           onEditSetup={(poster) => {
-            setSelectedLatLng(null);
-            setTrackLoading(true);
+            setEditorRevision(value => value + 1);
+            if (selectedId !== poster.activityId) {
+              setSelectedLatLng(null);
+              setTrackLoading(true);
+            }
             clearPosterMapState();
             setSelectedId(poster.activityId);
             setRefineFrom(poster);

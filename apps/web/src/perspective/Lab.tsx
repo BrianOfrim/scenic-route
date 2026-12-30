@@ -15,8 +15,8 @@ import {
 import "./lab.css";
 
 const hints = {
-  Alpine: "Aerial imagery",
-  Diorama: "Miniature landscape",
+  Alpine: "Aerial imagery · AI reference",
+  Diorama: "Procedural miniature",
 };
 
 export function Lab() {

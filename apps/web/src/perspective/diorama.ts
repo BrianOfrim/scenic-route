@@ -215,6 +215,8 @@ export function makeDiorama(
       0x75452d,
       treeCapacity,
     );
+    firs.layers.set(treeLayer);
+    trunks.layers.set(treeLayer);
     const matrix = new T.Matrix4();
     const tint = new T.Color();
     const pineGreen = new T.Color(0x1f503d);
@@ -454,3 +456,6 @@ export function makeDiorama(
     },
   };
 }
+
+// Visible in the landscape, excluded from GPS depth tests.
+export const treeLayer = 1;

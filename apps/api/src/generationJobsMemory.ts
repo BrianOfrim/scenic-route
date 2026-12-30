@@ -1,3 +1,4 @@
+import { parsePerspective } from "./perspectivePoster";
 import { getImageLimits, type ImageLimits } from "./imageLimits";
 import { AccountUnavailableError, withAccountAccess } from "./accountLifecycle";
 import { randomUUID } from "node:crypto";
@@ -92,6 +93,13 @@ export class GenerationJobQueue {
       }
       if (references.get(input.plan.referenceBatchId) !== input.plan.grounding?.length)
         throw new Error("reference metadata must match the uploaded images");
+      if (input.generate.perspective || input.generate.styleId === "perspective") {
+        const p = parsePerspective(input.generate.perspective!);
+        if (inputs.length !== 1 || input.plan.grounding.length !== 2 || input.generate.styleId !== "perspective" ||
+            input.plan.style.id !== "perspective") throw new PosterError("Expected one perspective job with terrain and GPS layers.");
+        input.generate = { activityId, perspective: p, styleId: "perspective", variants: 1,
+          referenceBatchId: input.plan.referenceBatchId, aspectRatio: p.format };
+      }
       prepared.push(this.work.prepare(input.plan));
       const model = input.generate.model || "";
       if (!models.has(model)) models.set(model, await this.work.maxImageOutputs(model));

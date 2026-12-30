@@ -1,3 +1,4 @@
+import { perspectiveEnabled, perspectiveTrack, perspectivePrompt, savePerspectiveCopy } from "./perspectivePoster";
 import { generateProceduralPosters } from "./proceduralPosters";
 import { readPosterSvg } from "./poster";
 import { generationWorkerStatus, JobConflictError } from "./durableJobs";
@@ -46,11 +47,11 @@ import { GEOGRAPHY_BUCKETS } from "./osm/geographyPolicy";
 import { loadRouteFeatures } from "./osm/features";
 import { reverseLocation } from "./osm/location";
 import { lookupLandmark } from "./osm/landmark";
-import { OpenRouterError, imageModel, listImageModels, maxImageReferences } from "./openrouter";
+import { OpenRouterError, createImage, imageModel, listImageModels, maxImageReferences } from "./openrouter";
 import { planPoster } from "./planner";
 import { RequestQueueError } from "./requestQueue";
 import { ReferenceUploadError, uploadReferences } from "./referenceUploads";
-import { getPosterQuota, PosterQuotaError } from "./posterQuota";
+import { getPosterQuota, PosterQuotaError, withPosterQuota } from "./posterQuota";
 import {
   PosterError,
   deletePoster,
@@ -176,7 +177,7 @@ app.get("/api/status", async (c) => {
 });
 
 app.get("/api/poster/quota", async c => {
-  try { return c.json({ ...await getPosterQuota(currentUserId(c)), imageLimits: await getImageLimits(currentUserId(c)) }); }
+  try { return c.json({ ...await getPosterQuota(currentUserId(c)), perspectiveEnabled: perspectiveEnabled(), imageLimits: await getImageLimits(currentUserId(c)) }); }
   catch (error) { return fail(c, error); }
 });
 
@@ -193,6 +194,13 @@ app.post("/api/activities/remove", async (c) => {
 });
 
 app.post("/api/activities/import", createImportHandler());
+
+app.get("/api/activities/:id/perspective-track", async c => {
+  try {
+    c.header("Cache-Control", "private, no-store");
+    return c.json(await perspectiveTrack(currentUserId(c), Number(c.req.param("id")), Number(c.req.query("start")), Number(c.req.query("end"))));
+  } catch (error) { return fail(c, error); }
+});
 
 app.get("/api/activities/:id", async (c) => {
   const id = Number(c.req.param("id"));
@@ -277,6 +285,35 @@ app.post("/api/poster/landmark", async (c) => {
     return fail(c, error);
   }
 });
+
+if (process.env.NODE_ENV !== "production") {
+  app.post("/api/poster/perspective", bodyLimit({ maxSize: 5 * 1024 * 1024,
+    onError: c => c.json({ error: "The camera image is too large." }, 413),
+  }), async c => {
+    const body = await c.req.json().catch(() => null);
+    const { image, direction, aspectRatio } = body ?? {};
+    if (typeof image !== "string" || !image.startsWith("data:image/jpeg;base64,") ||
+        sniffImageMime(Buffer.from(image.slice(23), "base64")) !== "image/jpeg" ||
+        typeof direction !== "string" || !direction.trim() || direction.length > 800 ||
+        !["3:2", "2:3", "1:1"].includes(aspectRatio)) {
+      return c.json({ error: "A camera snapshot, supported frame and art direction are required." }, 400);
+    }
+    const user = currentUserId(c);
+    try {
+      const model = imageModel();
+      const prompt = perspectivePrompt(direction);
+      const result = await withPosterQuota(user, 1, () => createImage({
+        user, model, references: [image], aspectRatio, prompt, label: "perspective",
+      }));
+      const output = result.images[0];
+      const mime = sniffImageMime(Buffer.from(output.b64, "base64"));
+      if (!mime) return c.json({ error: "The model returned an unreadable image." }, 502);
+      return c.json({ image: `data:${mime};base64,${output.b64}`, model });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+}
 
 app.post("/api/poster/references", async (c) => {
   try {
@@ -437,6 +474,13 @@ app.get("/api/posters/:id/:reference{ref-[0-9]+(?:[.]png)?}", async (c) => {
   } catch (error) {
     return fail(c, error);
   }
+});
+
+app.post("/api/posters/:id/perspective-copy", bodyLimit({ maxSize: 8192 }), async c => {
+  try {
+    const data = await c.req.json();
+    return c.json(await savePerspectiveCopy(currentUserId(c), c.req.param("id"), data.finish), 201);
+  } catch (error) { return fail(c, error); }
 });
 
 app.patch("/api/posters/:id", async (c) => {

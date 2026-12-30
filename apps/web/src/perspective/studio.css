@@ -1,0 +1,160 @@
+.ps:not([hidden]) {
+  display: contents;
+}
+.ps-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 16px 18px;
+  overscroll-behavior: contain;
+}
+.ps-body .eyebrow {
+  margin-bottom: 12px;
+}
+.ps-stage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--muted);
+}
+.workspace[data-mobile-pane="map"] .ps-stage {
+  bottom: var(--poster-sheet-h);
+}
+.ps-stage > * {
+  grid-area: 1/1;
+}
+.ps-stage img,
+.ps-stage canvas[width]:not(.pl-framed) {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.ps-stage canvas {
+  max-width: 100%;
+  max-height: 100%;
+}
+.ps-stage canvas.pl-framed {
+  cursor: grab;
+}
+.ps-stage canvas.pl-framed:active {
+  cursor: grabbing;
+}
+.ps-controls {
+  border: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 16px;
+}
+.ps small {
+  font-size: var(--text-caption);
+  color: var(--muted);
+  line-height: 1.5;
+}
+.ps label {
+  color: var(--muted);
+  display: grid;
+  gap: 6px;
+}
+.ps select,
+.ps input,
+.ps-choices button,
+.ps-controls button:not(.button) {
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px;
+  min-width: 0;
+  max-width: 100%;
+  accent-color: var(--accent-2);
+}
+.ps input,
+.ps select,
+.ps-primary {
+  width: 100%;
+}
+.ps button,
+.ps select {
+  cursor: pointer;
+}
+.ps button:hover {
+  border-color: var(--accent-2);
+}
+.ps button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.ps-primary {
+  min-height: 40px;
+  font-weight: 600;
+}
+.ps-choices,
+.ps .ps-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.ps .ps-check input {
+  width: auto;
+  margin: 0;
+}
+.ps .ps-check input[type="color"] {
+  width: 34px;
+  height: 30px;
+  padding: 2px;
+  cursor: pointer;
+}
+.ps .ps-choices button {
+  font-size: var(--text-caption);
+  padding: 8px 10px;
+}
+.ps .ps-choices i {
+  display: inline-block;
+  width: 20px;
+  height: 10px;
+  border-radius: 8px;
+  border: 2px solid;
+  margin-right: 5px;
+}
+.ps .ps-choices button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent-2) 12%, var(--panel));
+  color: var(--accent-2);
+  border-color: var(--accent-2);
+}
+.ps-preview {
+  margin-bottom: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.ps-preview .ps-choices {
+  margin-bottom: 8px;
+}
+.ps [role="alert"] {
+  color: #ffad8d;
+  margin-block: 8px;
+}
+.is-sheet .ps select,
+.is-sheet .ps input {
+  font-size: 16px;
+}
+
+.ps-camera-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ps-camera-actions .text-btn {
+  white-space: nowrap;
+}
+.ps-camera-actions:empty {
+  display: none;
+}

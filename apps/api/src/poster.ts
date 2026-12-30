@@ -1,3 +1,5 @@
+import { generatePerspective } from "./perspectivePoster";
+import type { Perspective } from "../../web/src/perspective/artwork";
 import { isTheme } from "../../web/src/poster/procedural/themes";
 import type { ProceduralExtent } from "../../web/src/poster/procedural/themes";
 import type { TitleLayout } from "../../web/src/poster/procedural/titleLayouts";
@@ -36,6 +38,9 @@ export function assertImageModelStyle(styleId: unknown) {
 }
 
 export type PosterRecord = {
+  perspective?: Perspective;
+  captureHash?: string;
+  perspectiveSources?: { imagery: string; elevation: string; projection: string };
   posterId: string;
   userId?: string;
   activityId: number;
@@ -176,6 +181,7 @@ function uniqueQualities(values: ImageQuality[]) {
 }
 
 export type GeneratePosterBody = {
+  perspective?: Perspective;
   activityId: number;
   spec: unknown;
   references?: string[];
@@ -307,6 +313,7 @@ async function generateScheduledPoster(userId: string, body: GeneratePosterBody,
   if (!ownedSource && !(await getActivity(userId, activityId))) {
     throw new PosterError("activity not found", 404);
   }
+  if (body.perspective) return generatePerspective(userId, body);
   const spec = validatePosterSpec(body.spec);
   const model = resolveImageModel(body.model);
   const listed = await listImageModels();

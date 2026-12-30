@@ -138,28 +138,29 @@ export function surroundings(
   central: Float32Array,
   center: number,
   scale: number,
+  alpineOnly = false,
 ) {
   const group = new T.Group();
   const active = { value: 0 };
   const cull: ReturnType<typeof bands>[] = [];
   const levels = regions.map((region, i) => {
     const inner = regions[i - 1] ?? { extent: 1, heights: central };
-    const { texture, pixels, n, cover, data } = paint(
-      region.image,
-      region.heights,
-      region.water,
-    );
-    const surface = landscapeMaterial(
-      texture,
-      pixels,
-      n,
-      (2 * region.extent) / scale,
-    );
+    const painted = alpineOnly
+      ? undefined
+      : paint(region.image, region.heights, region.water);
+    const surface =
+      painted &&
+      landscapeMaterial(
+        painted.texture,
+        painted.pixels,
+        painted.n,
+        (2 * region.extent) / scale,
+      );
     const raw = new T.CanvasTexture(region.image);
     raw.colorSpace = T.SRGBColorSpace;
     const alpine = new T.MeshStandardMaterial({ map: raw, roughness: 1 });
     if (i === regions.length - 1) {
-      for (const material of [surface.material, alpine]) {
+      for (const material of surface ? [surface.material, alpine] : [alpine]) {
         const previous = material.onBeforeCompile;
         const key = material.customProgramCacheKey();
         material.customProgramCacheKey = () => key + "-horizon";
@@ -180,7 +181,7 @@ export function surroundings(
     const meshes = Array.from({ length: 4 }, (_, side) => {
       const mesh = new T.Mesh(
         sector(inner, region, side, center, scale),
-        surface.material,
+        surface?.material ?? alpine,
       );
       cull.push(bands(mesh.geometry));
       mesh.receiveShadow = true;
@@ -188,23 +189,31 @@ export function surroundings(
       return mesh;
     });
     const forest =
-      i === 0
+      i === 0 && painted
         ? outerForest(
             meshes.map((m) => m.geometry),
-            cover,
-            data,
+            painted.cover,
+            painted.data,
             region.extent,
             center,
             scale,
           )
         : undefined;
     if (forest) group.add(forest.mesh);
-    return { raw, texture, alpine, surface, meshes, forest };
+    return {
+      raw,
+      texture: painted?.texture ?? raw,
+      alpine,
+      surface,
+      meshes,
+      forest,
+    };
   });
   for (let i = 1; i < levels.length; i++) {
     const ratio = regions[i - 1].extent / regions[i].extent;
     feather(levels[i - 1].alpine, levels[i].raw, ratio, active);
-    feather(levels[i - 1].surface.material, levels[i].texture, ratio, active);
+    const surface = levels[i - 1].surface;
+    if (surface) feather(surface.material, levels[i].texture, ratio, active);
   }
   const frustum = new T.Frustum();
   const clip = new T.Matrix4();
@@ -215,10 +224,11 @@ export function surroundings(
     ratio: 1 / regions[0].extent,
     update(isAlpine: boolean, layers: Layers, height: number) {
       for (const level of levels) {
-        level.surface.setLayers(layers);
+        level.surface?.setLayers(layers);
         level.forest?.update(height, !isAlpine && layers.canopy);
         for (const mesh of level.meshes)
-          mesh.material = isAlpine ? level.alpine : level.surface.material;
+          mesh.material =
+            isAlpine || !level.surface ? level.alpine : level.surface.material;
       }
     },
     focus(d: number, camera: T.PerspectiveCamera, height: number) {
@@ -228,16 +238,17 @@ export function surroundings(
         .scale(new T.Vector3(1, 1, height));
       frustum.setFromProjectionMatrix(clip);
       for (const update of cull) update(frustum);
-      for (const level of levels) level.surface.range.value = d;
+      for (const level of levels)
+        if (level.surface) level.surface.range.value = d;
     },
     dispose() {
       for (const l of levels) {
         l.meshes.forEach((m) => m.geometry.dispose());
         l.forest?.dispose();
         l.raw.dispose();
-        l.texture.dispose();
+        if (l.surface) l.texture.dispose();
         l.alpine.dispose();
-        l.surface.dispose();
+        l.surface?.dispose();
       }
     },
   };

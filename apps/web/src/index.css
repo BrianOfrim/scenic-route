@@ -4404,3 +4404,40 @@ button.map-schematic-tip-name:focus-visible {
   border: 1px solid var(--line);
   border-radius: 6px;
 }
+
+.composer-mode {
+  flex: none;
+  display: flex;
+  margin: 12px 16px;
+  padding: 3px;
+  gap: 3px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: 10px;
+}
+.composer-mode button {
+  flex: 1;
+  border: 0;
+  padding: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  border-radius: 7px;
+}
+.composer-mode button:hover { color: var(--ink); }
+.composer-mode button:disabled { opacity: .55; cursor: default; }
+.composer-mode button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent-2) 15%, var(--panel));
+  color: var(--accent-2);
+}
+.workspace:has(.poster-panel.is-perspective) .stage > :not(.ps-stage) {
+  visibility: hidden;
+  pointer-events: none;
+}
+.workspace:not(:has(.poster-panel.is-perspective)) .ps-stage { display: none; }
+.workspace[data-mobile-pane="map"].with-poster > .poster-panel.is-sheet.is-perspective[data-sheet="half"] {
+  max-height: 52%;
+}
+.poster-panel.is-perspective.is-sheet .composer-mode { margin: 4px 16px 8px; }

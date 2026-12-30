@@ -1,8 +1,9 @@
+import { alpineLine, alpineRim, artworkSize, strokeWidth } from "./routeInk";
 import { surroundings, feather, type Region } from "./surroundings";
-import { scout, fieldOfView, type Shot } from "./scout";
+import { clearSight, scout, fieldOfView, type Shot } from "./scout";
 import type { ParkMap } from "./parks";
 import type { Layers } from "./nature";
-import { makeDiorama } from "./diorama";
+import { makeDiorama, treeLayer } from "./diorama";
 import * as T from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
@@ -65,6 +66,7 @@ export function createScene(
   parkMap?: ParkMap,
   regions?: Region[],
   sharedRenderer?: T.WebGLRenderer,
+  alpineOnly = false,
 ) {
   const renderer =
     sharedRenderer ?? new T.WebGLRenderer({ alpha: true, antialias: true });
@@ -76,6 +78,9 @@ export function createScene(
   renderer.shadowMap.autoUpdate = false;
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(fieldOfView, 1, 0.008, 60);
+  const routeLayerId = 2;
+  camera.layers.enable(treeLayer);
+  camera.layers.enable(routeLayerId);
   camera.up.set(0, 0, 1);
   const controls = new OrbitControls(camera, canvas);
   controls.maxPolarAngle = (78 * Math.PI) / 180;
@@ -135,7 +140,7 @@ export function createScene(
   model.add(land, wall);
   scene.add(model);
   const world = regions?.length
-    ? surroundings(regions, h, center, scale)
+    ? surroundings(regions, h, center, scale, alpineOnly)
     : undefined;
   let extended = !!world;
   const haze = new T.Fog(0xe2e8e6, 1, 8);
@@ -177,13 +182,14 @@ export function createScene(
       depthWrite: false,
     });
     const line = new LineSegments2(lineGeo, material);
+    line.layers.set(routeLayerId);
     line.renderOrder = model.children.length;
     model.add(line);
     return line;
   }
   const ghost = stroke(2, 0xff673e),
     rim = stroke(6, 0xffffff),
-    line = stroke(3.4, 0xfb441d);
+    line = stroke(strokeWidth, 0xfb441d);
   rim.material.opacity = 0.84;
   line.computeLineDistances();
   ghost.material.dashed = true;
@@ -204,13 +210,59 @@ export function createScene(
   let current: Settings;
   let distance = 4;
   let pending = 0;
+  // Trees still cast shadows and occlude one another. For the GPS pass,
+  // rebuild only solid terrain and structure depth, leaving the colour intact.
+  const depth = new T.MeshBasicMaterial({ colorWrite: false });
+  function renderView(
+    view: T.PerspectiveCamera,
+    pass: "full" | "terrain" | "route" = "full",
+  ) {
+    const mask = view.layers.mask;
+    const background = scene.background;
+    const autoClear = renderer.autoClear;
+    try {
+      if (pass !== "route") {
+        if (
+          pass === "full" &&
+          (!miniature?.group.visible ||
+            !current.layers.canopy ||
+            !line.material.depthTest)
+        ) {
+          renderer.render(scene, view);
+          return;
+        }
+        view.layers.disable(routeLayerId);
+        renderer.render(scene, view);
+        if (pass === "terrain") return;
+      }
+
+      scene.background = null;
+      // Let Three clear to transparent after switching off the sky colour.
+      renderer.autoClear = pass === "route";
+      if (!renderer.autoClear) renderer.clearDepth();
+      if (line.material.depthTest) {
+        view.layers.set(0);
+        scene.overrideMaterial = depth;
+        renderer.render(scene, view);
+        scene.overrideMaterial = null;
+        renderer.autoClear = false;
+      }
+      view.layers.set(routeLayerId);
+      renderer.render(scene, view);
+    } finally {
+      scene.overrideMaterial = null;
+      renderer.autoClear = autoClear;
+      scene.background = background;
+      view.layers.mask = mask;
+    }
+  }
   function draw() {
     if (pending) return;
     pending = requestAnimationFrame(() => {
       pending = 0;
       const d = controls.getDistance();
       present(extended, d);
-      renderer.render(scene, camera);
+      renderView(camera);
       onView({
         angle: Math.round((controls.getPolarAngle() * 180) / Math.PI),
         bearing: Math.round(T.MathUtils.radToDeg(controls.getAzimuthalAngle())),
@@ -353,8 +405,8 @@ export function createScene(
       sky.intensity = alpine ? 2.35 : 2.28;
       sun.position.z = alpine ? 1.12 : 1.82;
       renderer.shadowMap.needsUpdate = true;
-      line.material.color.set(alpine ? 0xffec36 : 0xf5401c);
-      rim.material.color.set(alpine ? 0x291600 : 0xffefb1);
+      line.material.color.set(alpine ? alpineLine : 0xf5401c);
+      rim.material.color.set(alpine ? alpineRim : 0xffefb1);
       ghost.material.color.copy(line.material.color);
     }
     if (settings.osm && parkMap && !overlay) {
@@ -388,7 +440,12 @@ export function createScene(
   }
   // Render directly into the drawing buffer, then restore the interactive
   // viewport before the browser paints. A separate camera leaves orbit state intact.
-  function snapshot(longEdge: number, shot?: Shot, credits?: string) {
+  function snapshot(
+    longEdge: number,
+    shot?: Shot,
+    credits?: string,
+    routeLayer?: HTMLCanvasElement,
+  ) {
     if (!shot && destination) {
       camera.position.copy(destination.position);
       controls.target.copy(destination.target);
@@ -406,7 +463,13 @@ export function createScene(
     const ratio = renderer.getPixelRatio();
     const strokes = [line, rim, ghost];
     const widths = strokes.map((s) => s.material.linewidth);
+    const viewer = current;
     try {
+      // AI artwork needs a matched aerial reference and GPS pass. Keep
+      // the camera and terrain height, but exclude the debug map overlay.
+      if (routeLayer && (viewer.style !== "Alpine" || viewer.osm)) {
+        apply({ ...viewer, style: "Alpine", osm: false });
+      }
       renderer.setDrawingBufferSize(width, height, 1);
       const gl = renderer.getContext();
       if (gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height)
@@ -420,7 +483,7 @@ export function createScene(
         view.position.distanceTo(shot?.target ?? controls.target),
         view,
       );
-      renderer.render(scene, view);
+      renderView(view, routeLayer ? "terrain" : "full");
       const output = document.createElement("canvas");
       output.width = width;
       output.height = height;
@@ -454,14 +517,21 @@ export function createScene(
         ctx.fillStyle = "#383d38";
         ctx.fillText(credits, width / 2, height - font * 0.65, width * 0.97);
       }
+      if (routeLayer) {
+        renderView(view, "route");
+        routeLayer.width = width;
+        routeLayer.height = height;
+        routeLayer.getContext("2d")!.drawImage(canvas, 0, 0);
+      }
       return output;
     } finally {
+      if (current !== viewer) apply(viewer);
       renderer.setDrawingBufferSize(size.x, size.y, ratio);
       strokes.forEach((s, i) => (s.material.linewidth = widths[i]));
       // Gallery scenes are disposed immediately after their single snapshot.
       if (!sharedRenderer) {
         present(extended, controls.getDistance());
-        renderer.render(scene, camera);
+        renderView(camera);
       }
     }
   }
@@ -479,6 +549,56 @@ export function createScene(
       return aspect;
     },
     snapshot,
+    restore(pose: { position: number[]; target: number[] }) {
+      stop();
+      camera.position.fromArray(pose.position);
+      controls.target.fromArray(pose.target);
+      controls.update();
+      draw();
+    },
+    cameraState() {
+      const eye = destination?.position ?? camera.position;
+      const target = destination?.target ?? controls.target;
+      const view = camera.clone();
+      view.position.copy(eye);
+      view.lookAt(target);
+      view.updateMatrixWorld();
+      const terrain = h.map((v) => (v - center) * scale * model.scale.z);
+      const levels = regions?.map((r) => ({
+        extent: r.extent,
+        heights: r.heights.map((v) => (v - center) * scale * model.scale.z),
+      }));
+      let clipped = false,
+        hidden = 0,
+        samples = 0;
+      const step = Math.max(1, Math.floor(route.length / 900)) * 3;
+      const point = new T.Vector3();
+      for (let i = 0; i < route.length; i += 3) {
+        point.set(route[i], route[i + 1], route[i + 2] * model.scale.z);
+        if (i % step === 0) {
+          samples++;
+          if (!clearSight(point, eye, terrain, levels)) hidden++;
+        }
+        point.project(view);
+        if (
+          Math.abs(point.x) > 0.99 ||
+          Math.abs(point.y) > 0.99 ||
+          Math.abs(point.z) > 1
+        )
+          clipped = true;
+      }
+      return {
+        position: eye.toArray(),
+        target: target.toArray(),
+        clipped,
+        occlusion: hidden / Math.max(1, samples),
+      };
+    },
+    captureArtwork() {
+      const route = document.createElement("canvas");
+      const terrain = snapshot(artworkSize, undefined, undefined, route);
+      return { terrain, route };
+    },
     setAspect(value: number) {
       stop();
       aspect = value;
@@ -518,6 +638,7 @@ export function createScene(
       controls.dispose();
       for (const geo of [wall.geometry, geometry, lineGeo]) geo.dispose();
       for (const material of [
+        depth,
         wall.material,
         line.material,
         ghost.material,

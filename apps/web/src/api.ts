@@ -1,3 +1,4 @@
+import type { Perspective, Finish } from "./perspective/artwork";
 import type { Palette, ProceduralExtent, Theme } from "./poster/procedural/themes";
 import type { TitleLayout } from "./poster/procedural/titleLayouts";
 import { readImportEvents, type ImportProgress, type ImportStatus } from "./importProgress";
@@ -180,6 +181,7 @@ export type PosterSpec = {
 };
 
 export type PosterRecord = {
+  perspective?: Perspective;
   posterId: string;
   userId?: string;
   activityId: number;
@@ -399,6 +401,7 @@ export async function fetchActivities(): Promise<ActivitySummary[]> {
 }
 
 export type PosterQuota = {
+  perspectiveEnabled?: boolean;
   imageLimits: { active: number | null; unfinished: number | null; selections: number | null };
   limit: number | null;
   used: number;
@@ -566,6 +569,14 @@ export async function lookupPosterLandmark(body: {
       body: JSON.stringify(body),
     }),
   );
+}
+
+export async function stylizePerspective(image: string, aspectRatio: string, direction: string) {
+  return readJson<{ image: string; model: string }>(await apiFetch("/api/poster/perspective", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ image, aspectRatio, direction }),
+  }));
 }
 
 export async function uploadPosterReferences(references: string[]): Promise<{ referenceBatchId: string; expiresAt: number }> {
@@ -832,4 +843,28 @@ export function pollPosterJobs(onError: (error: unknown) => void) {
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", visibilityChanged);
     if (typeof window !== "undefined") window.removeEventListener("focus", wake);
   };
+}
+
+export async function savePerspectiveCopy(id: string, finish: Finish): Promise<PosterRecord> {
+  return readJson(await apiFetch(`/api/posters/${id}/perspective-copy`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ finish }),
+  }));
+}
+
+export async function fetchPerspectiveTrack(id: number, [start,end]: number[], signal: AbortSignal) {
+  return readJson<{ points: [number,number][]; breaks: number[]; revision: string }>(
+    await apiFetch(`/api/activities/${id}/perspective-track?start=${start}&end=${end}`, { signal })
+  );
+}
+
+export async function perspectiveLayer(id: string, index: number, signal: AbortSignal) {
+  const response = await apiFetch(`/api/posters/${id}/ref-${index}.png`, { signal });
+  if (!response.ok) throw new Error("Could not load the saved poster layers.");
+  const blob = await response.blob();
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read the saved image."));
+    reader.onload = () => resolve(String(reader.result));
+    reader.readAsDataURL(blob);
+  });
 }

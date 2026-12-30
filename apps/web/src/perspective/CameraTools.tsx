@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { createScene, Settings } from "./scene";
 import type { Shot } from "./scout";
+import { Stylize } from "./Stylize";
 
 type Scene = ReturnType<typeof createScene>;
 type Preview = { shot: Shot; url: string };
@@ -152,6 +153,7 @@ export function CameraTools({
           {busy && !dialog.current?.open ? "Rendering…" : "Export PNG"}
         </button>
       </div>
+      <Stylize scene={scene} title={title} disabled={busy} />
       {error && <p role="alert">{error}</p>}
       <dialog
         className="pl-sheet"

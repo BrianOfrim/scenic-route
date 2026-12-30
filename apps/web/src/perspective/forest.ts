@@ -1,5 +1,5 @@
 import * as T from "three";
-import { evergreenScale, firTaper, pine, parkTreeSite } from "./diorama";
+import { evergreenScale, firTaper, pine, parkTreeSite, treeLayer } from "./diorama";
 
 // Use a circular falloff beyond the square's corners, so neither the join
 // nor the far edge of the next terrain level becomes a visible tree line.
@@ -26,6 +26,7 @@ export function outerForest(
     new T.MeshStandardMaterial({ flatShading: true }),
     capacity,
   );
+  mesh.layers.set(treeLayer);
   mesh.name = "Outer forest";
   mesh.castShadow = mesh.receiveShadow = true;
   mesh.count = 0;

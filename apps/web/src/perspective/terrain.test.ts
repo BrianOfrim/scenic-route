@@ -1,3 +1,4 @@
+import { routeField } from "./routeInk";
 import { forestDensity, outerForest } from "./forest";
 import { sector } from "./surroundings";
 import { makeStructures } from "./structures";
@@ -449,4 +450,30 @@ test("outer forest crosses the model boundary and thins before the distant terra
   assert.equal(outerForest([geo], cover, pixels, 3, 2000, 0.0002), undefined);
   forest.dispose();
   geo.dispose();
+});
+
+test("route ink keeps clipped strokes on their side of the image", () => {
+  const width = 32, height = 24;
+  const data = new Uint8ClampedArray(width * height * 4);
+  const p = width * 12;
+  data.set([255, 236, 54, 255], 4 * p);
+  data.set([41, 22, 0, 255], 4 * (p + 16));
+  const { active } = routeField({ data, width, height });
+  assert.ok(active.includes(p));
+  assert.ok(active.includes(p + 2));
+  assert.ok(active.every((index) => index % width < 8));
+});
+
+test("route ink respects transparent gaps and partial GPS coverage", () => {
+  const width = 48, height = 12;
+  const data = new Uint8ClampedArray(width * height * 4);
+  const p = width * 6;
+  data.set([255, 236, 54, 128], 4 * (p + 8));
+  data.set([255, 236, 54, 0], 4 * (p + 24));
+  data.set([255, 236, 54, 255], 4 * (p + 40));
+  const { active, distance, stride, pad } = routeField({ data, width, height });
+  const row = (6 + pad) * stride + pad;
+  assert.ok(Math.abs(distance[row + 8]) < 0.01);
+  assert.ok(distance[row + 40] < 0);
+  assert.ok(!active.includes(p + 24));
 });

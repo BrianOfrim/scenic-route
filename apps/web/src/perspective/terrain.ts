@@ -14,21 +14,24 @@ export function project(lon: number, lat: number): Point {
 }
 
 export function frame(track: Point[], breaks: number[] = []) {
-  const xs = track.map((p) => p[0]),
-    ys = track.map((p) => p[1]);
-  const left = Math.min(...xs),
-    right = Math.max(...xs),
-    top = Math.min(...ys),
-    bottom = Math.max(...ys);
+  let left = Infinity,
+    right = -Infinity,
+    top = Infinity,
+    bottom = -Infinity;
+  for (const [x, y] of track) {
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+  }
   const cx = (left + right) / 2,
     cy = (top + bottom) / 2;
   // Allow 28% of the route's longest span on either side.
   const width = Math.max(right - left, bottom - top) * 1.56;
   const meters = (width * 40075016.686) / Math.cosh(Math.PI * (1 - 2 * cy));
-  const points = track.map(([x, y]): Point => [
-    (2 * (x - cx)) / width,
-    (2 * (cy - y)) / width,
-  ]);
+  const points = track.map(
+    ([x, y]): Point => [(2 * (x - cx)) / width, (2 * (cy - y)) / width],
+  );
   return { cx, cy, width, meters, points, breaks };
 }
 export type Frame = ReturnType<typeof frame>;
