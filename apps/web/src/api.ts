@@ -510,9 +510,8 @@ export async function fetchActivityTrack(id: number): Promise<{
   return readJson(await apiFetch(`/api/activities/${id}`));
 }
 
-export async function fetchFeatures(): Promise<FeatureOption[]> {
-  const body = await readJson<{ features: FeatureOption[] }>(await apiFetch("/api/features"));
-  return body.features;
+export async function fetchFeatures() {
+  return readJson<{ features: FeatureOption[]; perspectiveEnabled?: boolean }>(await apiFetch("/api/features"));
 }
 
 const loadPosterContext = coalesceRequests(async (url: string): Promise<PosterContext> => {
@@ -529,6 +528,10 @@ const loadPosterContext = coalesceRequests(async (url: string): Promise<PosterCo
 
 export async function fetchPosterLocation(activityId: number, start: number, end: number): Promise<{ location: string; resolved: boolean }> {
   return readJson(await apiFetch(`/api/poster/location/${activityId}?start=${start}&end=${end}`));
+}
+
+export function fetchPosterRoute(activityId: number) {
+  return loadPosterContext(`/api/poster/context/${activityId}?geography=route`);
 }
 
 export async function fetchPosterContext(
@@ -576,6 +579,14 @@ export async function stylizePerspective(image: string, aspectRatio: string, dir
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ image, aspectRatio, direction }),
+  }));
+}
+
+export async function generatePosterBackground(references: string[], plan: unknown, titleArea: string) {
+  return readJson<{ image: string }>(await apiFetch("/api/poster/background", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ references, plan, titleArea }),
   }));
 }
 

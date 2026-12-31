@@ -1,3 +1,4 @@
+import type { Endpoints } from "./artwork";
 import { alpineLine, alpineRim, artworkSize, strokeWidth } from "./routeInk";
 import { surroundings, feather, type Region } from "./surroundings";
 import { clearSight, scout, fieldOfView, type Shot } from "./scout";
@@ -9,7 +10,13 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
-import { divisions, drape, elevation, type Frame } from "./terrain";
+import {
+  divisions,
+  drape,
+  elevation,
+  smoothRegionalTrack,
+  type Frame,
+} from "./terrain";
 
 export const styles = ["Diorama", "Alpine"] as const;
 export const visibility = ["Natural", "Ghosted", "Always visible"] as const;
@@ -114,7 +121,11 @@ export function createScene(
   let start = 0;
   for (const end of [...frame.breaks, frame.points.length]) {
     if (start) breaks.add(route.length);
-    const path = drape(frame.points.slice(start, end), h);
+    const segment = smoothRegionalTrack(
+      frame.points.slice(start, end),
+      frame.meters,
+    );
+    const path = drape(segment, h);
     for (const coordinate of path) route.push(coordinate);
     start = end;
   }
@@ -173,6 +184,21 @@ export function createScene(
     if (breaks.has(i)) continue;
     for (let j = i - 3; j < i + 3; j++) segments.push(route[j]);
   }
+  function projectEndpoints(view: T.PerspectiveCamera): Endpoints {
+    const project = (i: number): Endpoints[0] => {
+      const p = new T.Vector3(
+        segments[i],
+        segments[i + 1],
+        segments[i + 2] * model.scale.z,
+      ).project(view);
+      return Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1 && Math.abs(p.z) <= 1
+        ? [(p.x + 1) / 2, (1 - p.y) / 2]
+        : null;
+    };
+    return segments.length
+      ? [project(0), project(segments.length - 3)]
+      : [null, null];
+  }
   const lineGeo = new LineSegmentsGeometry().setPositions(segments);
   function stroke(width: number, hex: number) {
     const material = new LineMaterial({
@@ -213,6 +239,9 @@ export function createScene(
   // Trees still cast shadows and occlude one another. For the GPS pass,
   // rebuild only solid terrain and structure depth, leaving the colour intact.
   const depth = new T.MeshBasicMaterial({ colorWrite: false });
+  // Apply the selected ink only to the live view. The exported GPS mask
+  // always uses the fixed colours decoded by routeField.
+  let previewInk: { color: string; edge: string } | null | undefined;
   function renderView(
     view: T.PerspectiveCamera,
     pass: "full" | "terrain" | "route" = "full",
@@ -220,7 +249,13 @@ export function createScene(
     const mask = view.layers.mask;
     const background = scene.background;
     const autoClear = renderer.autoClear;
+    const preview = pass === "full" && previewInk !== undefined;
     try {
+      if (preview && previewInk) {
+        line.material.color.set(previewInk.color);
+        ghost.material.color.copy(line.material.color);
+        rim.material.color.set(previewInk.edge);
+      } else if (preview) view.layers.disable(routeLayerId);
       if (pass !== "route") {
         if (
           pass === "full" &&
@@ -254,6 +289,11 @@ export function createScene(
       renderer.autoClear = autoClear;
       scene.background = background;
       view.layers.mask = mask;
+      if (preview && previewInk) {
+        line.material.color.set(alpineLine);
+        ghost.material.color.copy(line.material.color);
+        rim.material.color.set(alpineRim);
+      }
     }
   }
   function draw() {
@@ -556,9 +596,15 @@ export function createScene(
       controls.update();
       draw();
     },
-    cameraState() {
-      const eye = destination?.position ?? camera.position;
-      const target = destination?.target ?? controls.target;
+    endpoints: () => projectEndpoints(camera),
+    previewRoute(ink: typeof previewInk) {
+      previewInk = ink;
+      draw();
+    },
+    cameraState(freeze = false) {
+      if (freeze) stop();
+      const eye = camera.position;
+      const target = controls.target;
       const view = camera.clone();
       view.position.copy(eye);
       view.lookAt(target);
@@ -568,6 +614,8 @@ export function createScene(
         extent: r.extent,
         heights: r.heights.map((v) => (v - center) * scale * model.scale.z),
       }));
+      let top = 0,
+        bottom = 0;
       let clipped = false,
         hidden = 0,
         samples = 0;
@@ -580,6 +628,10 @@ export function createScene(
           if (!clearSight(point, eye, terrain, levels)) hidden++;
         }
         point.project(view);
+        if (Math.abs(point.x) <= 1 && Math.abs(point.y) <= 1) {
+          if (point.y > 0.56) top++;
+          if (point.y < -0.56) bottom++;
+        }
         if (
           Math.abs(point.x) > 0.99 ||
           Math.abs(point.y) > 0.99 ||
@@ -590,14 +642,16 @@ export function createScene(
       return {
         position: eye.toArray(),
         target: target.toArray(),
+        endpoints: projectEndpoints(view),
         clipped,
+        titleAtTop: top <= bottom,
         occlusion: hidden / Math.max(1, samples),
       };
     },
     captureArtwork() {
       const route = document.createElement("canvas");
       const terrain = snapshot(artworkSize, undefined, undefined, route);
-      return { terrain, route };
+      return { terrain, route, meters: frame.meters };
     },
     setAspect(value: number) {
       stop();

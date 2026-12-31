@@ -1,6 +1,8 @@
+import { frameMeters } from "../../web/src/perspective/routeScale";
 import { randomUUID, createHash } from "node:crypto";
 import sharp, { type OverlayOptions } from "sharp";
 import {
+  endpointDots,
   formats,
   lettering,
   presets,
@@ -83,7 +85,7 @@ export function parseFinish(f: Finish): Finish {
   for (const key of ["title", "subtitle", "stats"] as const) {
     check(
       typeof f[key] === "string" &&
-        f[key].length <= (key === "stats" ? 160 : 100) &&
+        f[key].length <= (key === "stats" ? 800 : 400) &&
         !/[\x00-\x1f]/.test(f[key]),
     );
   }
@@ -96,8 +98,74 @@ export function parseFinish(f: Finish): Finish {
       (f.color === undefined ||
         (typeof f.color === "string" && /^#[0-9a-f]{6}$/i.test(f.color))),
   );
-  const { title, subtitle, stats, placement, showRoute, line, color } = f;
-  return { title, subtitle, stats, placement, showRoute, line, color };
+  check(f.showMarkers === undefined || typeof f.showMarkers === "boolean");
+  const {
+    title,
+    subtitle,
+    stats,
+    placement,
+    showRoute,
+    showMarkers,
+    line,
+    color,
+  } = f;
+  const finish = {
+    title,
+    subtitle,
+    stats,
+    placement,
+    showRoute,
+    showMarkers,
+    line,
+    color,
+  };
+  if (f.statSettings === undefined) return finish;
+  check(f.statSettings && typeof f.statSettings === "object");
+  const {
+    ids,
+    units,
+    locationMode,
+    date,
+    sport,
+    distanceMeters,
+    people,
+    caption,
+  } = f.statSettings;
+  check(
+    Array.isArray(ids) &&
+      ids.length <= 32 &&
+      ids.every(
+        (id) => typeof id === "string" && /^[a-zA-Z0-9_-]{1,48}$/.test(id),
+      ),
+  );
+  check(units === "metric" || units === "imperial");
+  check(locationMode === "place" || locationMode === "coordinates");
+  for (const value of [date, sport])
+    check(value === null || (typeof value === "string" && value.length <= 80));
+  check(
+    distanceMeters === null ||
+      (Number.isFinite(distanceMeters) && distanceMeters >= 0),
+  );
+  check(
+    people === null || (typeof people === "string" && people.length <= 300),
+  );
+  check(
+    caption === undefined ||
+      (typeof caption === "string" && caption.length <= 160),
+  );
+  return {
+    ...finish,
+    statSettings: {
+      ids,
+      units,
+      locationMode,
+      date,
+      sport,
+      distanceMeters,
+      people,
+      caption,
+    },
+  };
 }
 export function parsePerspective(p: Perspective): Perspective {
   if (!perspectiveEnabled())
@@ -131,6 +199,17 @@ export function parsePerspective(p: Perspective): Perspective {
   );
   const { position, target, height, visibility, crop, center, span, revision } =
     c;
+  const endpoints = c.endpoints;
+  check(
+    endpoints === undefined ||
+      (Array.isArray(endpoints) &&
+        endpoints.length === 2 &&
+        endpoints.every(
+          (point) =>
+            point === null ||
+            (vector(point, 2) && point.every((n: number) => n >= 0 && n <= 1)),
+        )),
+  );
   check(typeof revision === "string" && /^[a-f0-9]{64}$/.test(revision));
   return {
     version: 1,
@@ -138,6 +217,7 @@ export function parsePerspective(p: Perspective): Perspective {
     format: p.format,
     finish: parseFinish(p.finish),
     camera: {
+      endpoints,
       position,
       target,
       height,
@@ -197,7 +277,10 @@ export async function composePerspective(
     const ink = treatments[p.style][f.line];
     if (ink) {
       const pixels = routePixels(
-        routeField({ data, width, height }),
+        routeField(
+          { data, width, height },
+          frameMeters(p.camera.span, p.camera.center[1]),
+        ),
         ink,
         f.color,
       );
@@ -206,6 +289,20 @@ export async function composePerspective(
         raw: { width, height, channels: 4 },
       });
     } else layers.push({ input: mask });
+  }
+  const dots = endpointDots(f, p.camera.endpoints, width, height);
+  if (dots.length) {
+    const circles = dots
+      .map(
+        ({ cx, cy, r, fill, stroke, strokeWidth }) =>
+          `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"/>`,
+      )
+      .join("");
+    layers.push({
+      input: Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${circles}</svg>`,
+      ),
+    });
   }
   const svg = lettering(f, width, height, titlePosition(data, width, height));
   if (svg) layers.push({ input: Buffer.from(svg) });
@@ -325,6 +422,7 @@ export async function generatePerspective(
         subtitle: p.finish.subtitle,
         styleId: "perspective",
         styleName: p.style,
+        batchId: body.referenceBatchId,
         model,
         aspectRatio: p.format,
         referenceCount: 3,

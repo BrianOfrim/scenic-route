@@ -1,10 +1,28 @@
+import { ComposerLoading } from "../poster/ComposerControls";
+import { DEFAULT_ASPECT_RATIO } from "../poster/grounding/renderSchematic";
+import { EndpointMarkers } from "./EndpointMarkers";
+import type { Endpoints } from "./artwork";
 import { createPortal } from "react-dom";
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import { createScene, visibility } from "./scene";
 import { frame, project, raster, type Frame } from "./terrain";
 import { loadRegions } from "./surroundings";
 import { defaults } from "./nature";
-import { formats, type Format, type Perspective } from "./artwork";
+import { treatments } from "./routeInk";
+import {
+  formats,
+  lettering,
+  type ArtStyle,
+  type Finish,
+  type Format,
+  type Perspective,
+} from "./artwork";
 
 import { fetchPerspectiveTrack } from "../api";
 
@@ -14,22 +32,28 @@ export type Capture = {
   mask: string;
   camera: Perspective["camera"];
   format: Format;
-  warning: string;
 };
+export type LiveCamera = { capture: () => Capture };
 export function AlpineCamera({
   stage,
   activityId,
   crop,
   initial,
-  onCapture,
-  onBack,
+  ref,
+  finish,
+  style,
+  onReady,
+  busy,
 }: {
   stage: HTMLElement;
   activityId: number;
   crop: number[];
   initial?: Capture;
-  onCapture: (capture: Capture) => void;
-  onBack?: () => void;
+  ref: Ref<LiveCamera>;
+  finish: Finish;
+  style: ArtStyle;
+  onReady: (ready: boolean) => void;
+  busy: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<{
@@ -40,25 +64,57 @@ export function AlpineCamera({
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [shots, setShots] = useState<ReturnType<Scene["scout"]>>([]);
-  const [format, setFormat] = useState<Format>(initial?.format ?? "2:3");
+  const sameCrop = initial?.camera.crop.every((value, i) => value === crop[i]);
+  const [endpoints, setEndpoints] = useState<Endpoints>();
+  const [format, setFormat] = useState<Format>(
+    initial?.format ?? DEFAULT_ASPECT_RATIO,
+  );
   const [mode, setMode] = useState<Perspective["camera"]["visibility"]>(
     initial?.camera.visibility ?? "Ghosted",
   );
   const [height, setHeight] = useState(initial?.camera.height ?? 1);
   const [angle, setAngle] = useState("Hero");
   const [moving, setMoving] = useState(false);
+  const [inspection, setInspection] = useState<{
+    clipped: boolean;
+    occlusion: number;
+  }>();
+  const [auto, setAuto] = useState<"Top" | "Bottom">("Top");
+  const [width, pixelsHigh] = formats[format];
+  const svg = lettering(finish, width, pixelsHigh, auto);
+  useEffect(() => {
+    onReady(!!loaded && !!shots.length && !error);
+    return () => onReady(false);
+  }, [loaded, shots, error, onReady]);
+  useEffect(() => {
+    loaded?.scene.previewRoute(finish.showRoute ? treatments[style][0] : null);
+  }, [loaded, style, finish.showRoute]);
   useEffect(() => {
     const controller = new AbortController(),
       signal = controller.signal;
     let scene: Scene | undefined;
+    let timer = 0;
+    function onView() {
+      if (scene) setEndpoints(scene.endpoints());
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (!scene || signal.aborted) return;
+        const view = scene.cameraState();
+        setAuto(view.titleAtTop ? "Top" : "Bottom");
+        setInspection(view);
+      }, 150);
+    }
     const container = host.current!;
     setError("");
     setLoaded(undefined);
+    setEndpoints(undefined);
+    setInspection(undefined);
+    setShots([]);
     async function load() {
       const track = await fetchPerspectiveTrack(activityId, crop, signal);
-      if (initial && initial.camera.revision !== track.revision)
+      if (initial && sameCrop && initial.camera.revision !== track.revision)
         throw new Error(
-          "This activity has changed. Start a new poster to use the updated GPS track.",
+          "This activity has changed. Start a new image to use the updated GPS track.",
         );
       if (
         track.points.length < 2 ||
@@ -97,7 +153,7 @@ export function AlpineCamera({
         f,
         h,
         photo,
-        () => {},
+        onView,
         undefined,
         regions,
         undefined,
@@ -110,6 +166,7 @@ export function AlpineCamera({
         setError(e instanceof Error ? e.message : "Terrain unavailable.");
     });
     return () => {
+      window.clearTimeout(timer);
       controller.abort();
       scene?.dispose();
     };
@@ -138,6 +195,7 @@ export function AlpineCamera({
       const first = views.find((s) => s.name === angle) ?? views[0];
       if (
         initial &&
+        sameCrop &&
         initial.format === format &&
         initial.camera.height === height &&
         !moving
@@ -152,43 +210,51 @@ export function AlpineCamera({
       setError("This track could not be framed. Try another crop.");
     }
   }, [loaded, format, height]);
-  function capture() {
-    if (!loaded) return;
-    try {
-      const { scene, frame: f } = loaded;
-      const { position, target, clipped, occlusion } = scene.cameraState();
-      const { terrain, route } = scene.captureArtwork();
-      onCapture({
-        format,
-        camera: {
-          position,
-          target,
-          height,
-          visibility: mode,
-          crop,
-          revision: loaded.revision,
-          center: [f.cx, f.cy],
-          span: f.width,
-        },
-        reference: terrain.toDataURL("image/jpeg", 0.95),
-        mask: route.toDataURL(),
-        warning: clipped
-          ? "Part of your route is outside this frame. Adjust the camera to include it."
-          : occlusion > 0.25 && mode !== "Always visible"
-            ? "Terrain hides over a quarter of the route. Try Overview or Always visible."
-            : "",
-      });
-    } catch {
-      setError(
-        "The camera could not capture this view. Try a different format.",
-      );
-    }
-  }
+  useImperativeHandle(
+    ref,
+    () => ({
+      capture() {
+        if (!loaded || error) throw new Error("Wait for the terrain to load.");
+        const { scene, frame: f } = loaded;
+        const { position, target, endpoints } = scene.cameraState(true);
+        const { terrain, route } = scene.captureArtwork();
+        const pixels = route
+          .getContext("2d")!
+          .getImageData(0, 0, route.width, route.height).data;
+        if (!pixels.some((value, i) => i % 4 === 3 && value > 0))
+          throw new Error(
+            "No route is visible. Adjust the camera before generating.",
+          );
+        const reference = terrain.toDataURL("image/jpeg", 0.95);
+        const mask = route.toDataURL();
+        if (reference === "data:," || mask === "data:,")
+          throw new Error("Could not capture this view.");
+        return {
+          format,
+          camera: {
+            endpoints,
+            position,
+            target,
+            height,
+            visibility: mode,
+            crop,
+            revision: loaded.revision,
+            center: [f.cx, f.cy],
+            span: f.width,
+          },
+          reference,
+          mask,
+        };
+      },
+    }),
+    [loaded, error, format, height, mode, crop],
+  );
   return (
     <>
       {createPortal(
         <div
           className="ps-stage"
+          inert={busy}
           ref={host}
           onPointerDown={() => {
             setMoving(true);
@@ -199,13 +265,33 @@ export function AlpineCamera({
             setAngle("Manual");
           }}
         >
-          {!loaded && !error && <span>Loading terrain…</span>}
+          {!loaded && !error && (
+            <ComposerLoading>Loading terrain…</ComposerLoading>
+          )}
+          {loaded && (
+            <EndpointMarkers
+              finish={finish}
+              endpoints={endpoints}
+              width={width}
+              height={pixelsHigh}
+            />
+          )}
+          {loaded && svg && (
+            <img
+              alt=""
+              className="ps-live-type"
+              src={
+                "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg)
+              }
+            />
+          )}
         </div>,
         stage,
       )}
-      <div className="poster-body ps-body">
-        <div className="eyebrow">Camera</div>
-        <div className="ps-controls">
+      <div className="panel-block">
+        <fieldset className="ps-controls" disabled={busy}>
+          <div className="eyebrow">Camera</div>
+
           {error ? (
             <>
               <p role="alert">{error}</p>
@@ -222,6 +308,7 @@ export function AlpineCamera({
                     setFormat(e.target.value as Format);
                   }}
                 >
+                  <option value="3:4">Portrait · 3:4</option>
                   <option value="2:3">Portrait · 2:3</option>
                   <option value="1:1">Square · 1:1</option>
                   <option value="3:2">Landscape · 3:2</option>
@@ -273,28 +360,20 @@ export function AlpineCamera({
               </label>
             </>
           )}
-          <small>
-            Mapzen Terrain · AWS · NRCan &amp; other sources · World Imagery ©
-            Esri, Maxar, Earthstar Geographics and the GIS User Community
-          </small>
-        </div>
+          {inspection?.clipped ? (
+            <p role="alert">Part of your route is outside the frame.</p>
+          ) : (
+            inspection &&
+            inspection.occlusion > 0.25 &&
+            mode !== "Always visible" && (
+              <p role="alert">
+                Terrain hides over a quarter of the route. Try Overview or
+                Always visible.
+              </p>
+            )
+          )}
+        </fieldset>
       </div>
-      <footer className="poster-footer sheet-from-half ps-camera-actions">
-        {onBack && (
-          <button className="text-btn" onClick={onBack}>
-            Back to poster
-          </button>
-        )}
-        {!error && (
-          <button
-            className="button ps-primary"
-            disabled={!loaded || !shots.length}
-            onClick={capture}
-          >
-            Use this view
-          </button>
-        )}
-      </footer>
     </>
   );
 }

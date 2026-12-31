@@ -48,7 +48,7 @@ import { loadRouteFeatures } from "./osm/features";
 import { reverseLocation } from "./osm/location";
 import { lookupLandmark } from "./osm/landmark";
 import { OpenRouterError, createImage, imageModel, listImageModels, maxImageReferences } from "./openrouter";
-import { planPoster } from "./planner";
+import { buildOverlayPrompt, planPoster } from "./planner";
 import { RequestQueueError } from "./requestQueue";
 import { ReferenceUploadError, uploadReferences } from "./referenceUploads";
 import { getPosterQuota, PosterQuotaError, withPosterQuota } from "./posterQuota";
@@ -216,14 +216,16 @@ app.get("/api/activities/:id", async (c) => {
 });
 
 app.get("/api/sports", async (c) => c.json({ sports: await listSportTypes(currentUserId(c)) }));
-app.get("/api/features", (c) => c.json({ features: catalogPublic() }));
+app.get("/api/features", (c) => c.json({ features: catalogPublic(), perspectiveEnabled: perspectiveEnabled() }));
 
 app.get("/api/poster/context/:activityId", async (c) => {
   try {
     const activityId = Number(c.req.param("activityId"));
     const parsed = parseFeatureSelection(c.req.query("features"));
     const timings: Record<string, number> = {};
-    const context = await loadRouteFeatures(currentUserId(c), activityId, parsed.ids, parsed.nearRouteM, timings, c.req.query("geography") === "auto");
+    const mode = c.req.query("geography");
+    const context = await loadRouteFeatures(currentUserId(c), activityId, parsed.ids, parsed.nearRouteM, timings,
+      mode === "route" || mode === "auto" ? mode : "full");
     const serializeStart = performance.now();
     const response = c.json(context);
     timings.serialize = performance.now() - serializeStart;
@@ -287,6 +289,41 @@ app.post("/api/poster/landmark", async (c) => {
 });
 
 if (process.env.NODE_ENV !== "production") {
+  app.post("/api/poster/background", bodyLimit({ maxSize: 16 * 1024 * 1024,
+    onError: c => c.json({ error: "Map references are too large." }, 413),
+  }), async c => {
+    const { references, plan, titleArea } = await c.req.json().catch(() => null) ?? {};
+    const aspectRatio = plan?.aspectRatio;
+    if (!Array.isArray(references) || references.length < 1 || references.length > 2 ||
+        !references.every(ref => typeof ref === "string" && ref.startsWith("data:image/png;base64,") &&
+          sniffImageMime(Buffer.from(ref.slice(22), "base64")) === "image/png") ||
+        !["3:4", "2:3", "1:1", "4:3", "16:9"].includes(aspectRatio) ||
+        typeof titleArea !== "string" || !Array.isArray(plan?.stats)) {
+      return c.json({ error: "Provide a map and poster settings." }, 400);
+    }
+    const user = currentUserId(c);
+    const model = "meta/muse-image-2";
+    let prompt: string;
+    try {
+      prompt = buildOverlayPrompt(plan, references.length === 2, titleArea);
+    } catch {
+      return c.json({ error: "Invalid poster settings." }, 400);
+    }
+    try {
+      const image = await withPosterQuota(user, 1, () => createImage({
+        user, model, references, aspectRatio, prompt, label: "poster-background",
+      }), async result => {
+        const output = result.images[0];
+        const mime = output && sniffImageMime(Buffer.from(output.b64, "base64"));
+        if (!mime) throw new PosterError("The model returned an unreadable image.", 502);
+        return `data:${mime};base64,${output.b64}`;
+      });
+      return c.json({ image });
+    } catch (error) {
+      return fail(c, error);
+    }
+  });
+
   app.post("/api/poster/perspective", bodyLimit({ maxSize: 5 * 1024 * 1024,
     onError: c => c.json({ error: "The camera image is too large." }, 413),
   }), async c => {

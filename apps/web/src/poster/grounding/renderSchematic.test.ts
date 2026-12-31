@@ -4,6 +4,9 @@ import { FEATURE_CATALOG, DEFAULT_FEATURE_IDS } from "../featureCatalog";
 import { FEATURE_CATALOG as API_CATALOG } from "../../../../api/src/osm/catalog";
 import { drawGpsTrack, drawSchematicScene, renderSchematic, schematicLayersFromFeatureIds } from "./renderSchematic";
 
+import { overlayTitleArea, backgroundMap, paintTrack, type BackgroundScene } from "./background";
+import { projectorForBbox } from "./mapFrame";
+
 test("geography catalogs agree and all geography is enabled for new posters", () => {
   const geography = FEATURE_CATALOG.filter((item) => item.group === "geography");
   assert.deepEqual(geography.map((item) => item.id), API_CATALOG.filter((item) => item.group === "geography").map((item) => item.id));
@@ -186,4 +189,33 @@ test("the satellite halo uses the same red track and width without connecting ga
   drawGpsTrack(ctx as unknown as CanvasRenderingContext2D, [[0, 0], [1, 1], [10, 10], [11, 11]], [], [2], 1, true);
   assert.deepEqual(strokes, [["#ffffff", 9], ["#ffffff", 9], ["#ff0000", 6], ["#ff0000", 6]]);
   assert.deepEqual(moves, [0, 10, 0, 10]);
+});
+
+test("background references omit the GPS layer and markers", () => {
+  const map = backgroundMap({ bbox: [[0, 0], [1, 1]], aspectRatio: "3:4",
+    latlng: [[0, 0], [1, 1]], layers: { route: true, routeMarkers: "ends", roads: true } });
+  assert.deepEqual(map.latlng, []);
+  assert.deepEqual(map.layers, { route: false, routeMarkers: false, labels: false, roads: true });
+});
+
+test("title placement prefers the open edge of the frame", () => {
+  const frame: BackgroundScene = { bbox: [[0, 0], [1, 1]], aspectRatio: "1:1", latlng: [[0, 0], [0, 1]] };
+  assert.equal(overlayTitleArea(frame), "top");
+  assert.equal(overlayTitleArea({ ...frame, latlng: [[1, 0], [1, 1]] }), "bottom");
+});
+
+test("overlay uses the reference frame even at rounded model dimensions and respects gaps", () => {
+  const scene: BackgroundScene = { bbox: [[-114, 51], [-113, 52]], aspectRatio: "2:3",
+    latlng: [[51, -114], [51.1, -114], [51.8, -113], [52, -113]], routeBreaks: [2], layers: { routeMarkers: "ends" } };
+  const calls: unknown[] = [];
+  const ctx = new Proxy({ canvas: { width: 933, height: 1400 } }, {
+    get: (target, key) => key === "canvas" ? target.canvas : (...args: number[]) => {
+      if (["moveTo", "lineTo", "arc", "scale"].includes(String(key))) calls.push([key, ...args.slice(0, 2)]);
+    },
+  }) as unknown as CanvasRenderingContext2D;
+  paintTrack(ctx, scene, "#ff0000", 5, false);
+  const project = projectorForBbox(scene.bbox, 1024, 1536);
+  const [a, b, c, d] = scene.latlng.map(([lat, lng]) => project(lng, lat));
+  assert.deepEqual(calls, [["scale", 933 / 1024, 1400 / 1536],
+    ["moveTo", ...a], ["lineTo", ...b], ["moveTo", ...c], ["lineTo", ...d], ["arc", ...a], ["arc", ...d]]);
 });

@@ -104,6 +104,7 @@ export function App() {
   const [posterSheetHeightPx, setPosterSheetHeightPx] = useState(SHEET_OFFSET_FALLBACK_PX.half);
   const [activities, setActivities] = useState<ActivitySummary[]>([]);
   const [activitiesLoading, setActivitiesLoading] = useState(true);
+  const [perspectiveEnabled, setPerspectiveEnabled] = useState(false);
   const [features, setFeatures] = useState<FeatureOption[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [selectedLatLng, setSelectedLatLng] = useState<[number, number][] | null>(null);
@@ -292,10 +293,13 @@ export function App() {
     try {
       const [nextActivities, nextFeatures] = await Promise.all([
         fetchActivities(),
-        fetchFeatures().catch(() => []),
+        fetchFeatures().catch(() => null),
       ]);
       setActivities(nextActivities);
-      setFeatures(nextFeatures);
+      if (nextFeatures) {
+        setFeatures(nextFeatures.features);
+        setPerspectiveEnabled(!!nextFeatures.perspectiveEnabled);
+      }
     } catch (err) {
       if (err instanceof AuthRequiredError) {
         setSession(null);
@@ -628,6 +632,7 @@ export function App() {
               defaultPeople={defaultPeopleForUser(session)}
               activityLabel={activities.find((item) => item.id === selectedId)?.name}
               features={features}
+              perspectiveEnabled={perspectiveEnabled}
               refineFrom={refineFrom}
               touchUi={isMobile}
               sheetSnap={isMobile ? posterSheet : null}

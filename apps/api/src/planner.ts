@@ -1,7 +1,7 @@
 import type { NamedArea, NamedWay, PosterPoi } from "./osm/features";
 import { peopleStatValue } from "./people";
 import { resolveReferences } from "./referenceUploads";
-import { imageAspectRatio, initialImagePrompt, validatePosterSpec, type PosterSpec } from "./posterSpec";
+import { imageAspectRatio, initialImagePrompt, overlayImagePrompt, validatePosterSpec, type PosterSpec } from "./posterSpec";
 
 export type PlannerInput = {
   activity: {
@@ -96,4 +96,22 @@ export async function planPoster(userId: string, input: PlannerInput) {
     throw new Error("a reference batch id is required for hosted images");
   }
   return buildInitialPoster(input);
+}
+
+/** Preview uses the regular title, stats, typography, palette and geography selections. */
+export function buildOverlayPrompt(input: PlannerInput, satellite: boolean, titleArea: string) {
+  if (!/^(top|bottom)( left| right)?$/.test(titleArea)) throw new Error("Invalid title area");
+  const { spec } = buildInitialPoster({
+    ...input,
+    routeMarkers: { enabled: false, mode: "start-finish" },
+    grounding: [
+      { index: 1, role: "schematic", legend: "exact geographic layout" },
+      ...(satellite ? [{ index: 2, role: "satellite", legend: "land cover and terrain" }] : []),
+    ],
+  });
+  // Built-in themes can describe route ink in a sentence or a comma-separated clause.
+  spec.style.references = spec.style.references.split(/(?<=\.)\s+/)
+    .map(sentence => sentence.split(", ").filter(part => !/\broute\b/i.test(part)).join(", "))
+    .filter(Boolean).map(sentence => sentence.replace(/\.?$/, ".")).join(" ");
+  return overlayImagePrompt(spec, titleArea);
 }

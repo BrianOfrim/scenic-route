@@ -52,7 +52,7 @@ export class GenerationJobQueue {
     const limits = await this.work.limits?.(userId);
     if (limits) this.scheduler.setOwnerLimits(userId, limits.active ?? Infinity, limits.unfinished ?? Infinity);
     const selectionLimit = limits ? limits.selections ?? Infinity : 8;
-    const selections = new Set(body.jobs.map(input => JSON.stringify([input?.generate?.styleId, input?.generate?.paletteId || "auto"])));
+    const selections = new Set(body.jobs.map(input => JSON.stringify([input?.generate?.styleId, input?.generate?.perspective?.style || input?.generate?.paletteId || "auto"])));
     if (selections.size > selectionLimit) throw new Error(`A generation batch must contain at most ${selectionLimit} theme/palette combinations`);
     this.prune();
     const key = JSON.stringify([userId, "generate", body.submissionId]);
@@ -77,6 +77,8 @@ export class GenerationJobQueue {
     const references = new Map<string, number>();
     const prepared: ReturnType<typeof buildInitialPoster>[] = [];
     const models = new Map<string, number>();
+    const perspectiveStyles = new Set<string>();
+    const perspectiveBatch = inputs.some(input => input?.generate?.perspective || input?.generate?.styleId === "perspective");
     for (const input of inputs) {
       if (!input?.generate || !input.plan?.style?.id || !input.plan.referenceBatchId || input.generate.referenceBatchId !== input.plan.referenceBatchId)
         throw new Error("matching uploaded references and a style are required");
@@ -93,11 +95,15 @@ export class GenerationJobQueue {
       }
       if (references.get(input.plan.referenceBatchId) !== input.plan.grounding?.length)
         throw new Error("reference metadata must match the uploaded images");
-      if (input.generate.perspective || input.generate.styleId === "perspective") {
+      if (perspectiveBatch) {
         const p = parsePerspective(input.generate.perspective!);
-        if (inputs.length !== 1 || input.plan.grounding.length !== 2 || input.generate.styleId !== "perspective" ||
-            input.plan.style.id !== "perspective") throw new PosterError("Expected one perspective job with terrain and GPS layers.");
-        input.generate = { activityId, perspective: p, styleId: "perspective", variants: 1,
+        if (input.plan.grounding.length !== 2 || input.generate.styleId !== "perspective" ||
+            input.plan.style.id !== "perspective" || activities.size !== 1 || references.size !== 1)
+          throw new PosterError("Perspective styles must share one activity, terrain image and GPS layer.");
+        if (perspectiveStyles.has(p.style)) throw new PosterError("Choose each perspective style only once.");
+        perspectiveStyles.add(p.style);
+        // Use the validated preset as the selection key in both queues.
+        input.generate = { activityId, perspective: p, styleId: "perspective", paletteId: p.style, variants: 1,
           referenceBatchId: input.plan.referenceBatchId, aspectRatio: p.format };
       }
       prepared.push(this.work.prepare(input.plan));

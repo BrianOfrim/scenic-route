@@ -1,3 +1,4 @@
+import { perspectiveStyleLabel } from "../perspective/styleLabel";
 import { bauhausPaletteNames, bauhausPalettes } from "./procedural/bauhaus";
 import { minimalPaletteNames, minimalPalettes } from "./procedural/minimal";
 import { palettes, proceduralPaletteNames } from "./procedural/modernist";
@@ -243,6 +244,7 @@ export function styleById(id: string): PosterStyle {
 }
 
 export function styleLabel(id: string, fallback?: string): string {
+  if (id === "perspective" && fallback) return perspectiveStyleLabel(fallback);
   const match = POSTER_STYLES.find((item) => item.id === id);
   if (match) return match.label;
   const trimmed = fallback?.trim();

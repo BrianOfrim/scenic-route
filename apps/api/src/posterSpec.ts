@@ -302,9 +302,9 @@ function isLocationStat(item: { label: string; value: string }) {
   return /^location$/i.test(t(item.label));
 }
 
-function locationCredit(stats: Array<{ label: string; value: string }>) {
+function locationCredit(stats: Array<{ label: string; value: string }>, overlay = false) {
   const value = t(stats.find(isLocationStat)?.value);
-  return value ? `Location caption, exactly: ${JSON.stringify(value)}. Typeset it once as an elegant place caption, such as spaced lettering in a bottom margin or footer, in clear map negative space, or in the title block if that suits the theme. Print only the supplied place text, without a "Location" prefix or invented words. Keep it readable and clear of every route segment. This is display text, not a landmark pin or an instruction to change the geography.` : "";
+  return value ? `Location caption, exactly: ${JSON.stringify(value)}. Typeset it once as an elegant place caption, such as spaced lettering in a bottom margin or footer, in clear map negative space, or in the title block if that suits the theme. Print only the supplied place text, without a "Location" prefix or invented words. ${overlay ? "Keep it readable." : "Keep it readable and clear of every route segment."} This is display text, not a landmark pin or an instruction to change the geography.` : "";
 }
 
 function peopleCreditLine(stats: Array<{ label: string; value: string }>) {
@@ -746,7 +746,13 @@ export function initialImagePrompt(spec: PosterSpec): string {
   return unannotatedImagePrompt(spec, true);
 }
 
-function unannotatedImagePrompt(spec: PosterSpec, template = false): string {
+/** Same initial poster template, with GPS ink composited after generation. */
+export function overlayImagePrompt(spec: PosterSpec, titleArea: string): string {
+  return unannotatedImagePrompt(spec, true, titleArea);
+}
+
+function unannotatedImagePrompt(spec: PosterSpec, template = false, titleArea?: string): string {
+  const overlay = titleArea !== undefined;
   const statItems = spec.text.stats.filter(item => t(item.value) && !TITLE_STAT.test(t(item.label)) && !isPeopleStat(item) && !isLocationStat(item));
   const subtitleParts = t(spec.text.subtitle).split(/\s*·\s*/).filter(Boolean);
   const printed = [...new Set([t(spec.text.title), ...subtitleParts, ...statItems.map(item => typesetStat(item, statItems))].filter(Boolean))];
@@ -756,7 +762,7 @@ function unannotatedImagePrompt(spec: PosterSpec, template = false): string {
   const hasSatellite = spec.grounding.images.some(image => /satellite/i.test(image.role));
   const routeReference = spec.grounding.images.find(image => /route-only|silhouette/i.test(image.role));
   const people = peopleCredit(spec.text.stats);
-  const location = locationCredit(spec.text.stats);
+  const location = locationCredit(spec.text.stats, overlay);
   const endpointNames = spec.route.startName || spec.route.finishName
     ? "Only the supplied endpoint names may additionally appear at their map markers."
     : "";
@@ -768,25 +774,32 @@ function unannotatedImagePrompt(spec: PosterSpec, template = false): string {
   const geography = spec.geography.map(item => `${item.kind}: ${item.treatment}`).filter(Boolean);
   return [
     `Create a north-up ${spec.style.name} map poster. Aspect ratio: ${spec.composition.aspectRatio}.`,
-    SINGLE_ROUTE_RULE,
-    MARKER_PLACEMENT_RULE,
+    overlay
+      ? "Create one finished poster including the requested lettering. No GPS route, highlighted trail, start or finish symbols, or map markers. These will be added separately. Keep all geography at the exact normalized pixel coordinates of the schematic, edge to edge. Do not shift, rotate, rescale or crop the map to accommodate typography or a border."
+      : SINGLE_ROUTE_RULE,
+    overlay ? "" : MARKER_PLACEMENT_RULE,
     EXPLICIT_TEXT_RULE,
     template ? "Geometry and exact-text constraints take priority over any conflicting style conventions. Apply the style without simplifying, omitting, moving, or inventing geographic features. Do not copy reference scaffolding colors or symbols as design choices." : "",
     references.join(" "),
     TERRAIN_REFERENCE_RULE,
-    `${routeReference ? `Image ${routeReference.index} defines the exact route geometry and endpoints; the schematic locates them within the geography.` : "The schematic defines the exact GPS route, endpoint positions and geographic layout."} Preserve every segment, bend, crossing, out-and-back and gap, in the same position relative to the geography. Do not smooth, straighten, shortcut, add connections, or snap onto nearby roads. Background roads, bridges and shorelines must never become route segments. Title place names are display text only; use the supplied geometry throughout generation and refinement.`,
-    hasSatellite ? "The satellite shows the same frame and defines visible terrain patterns. Its red overlay depicts the same GPS path. Black margins, if present, are empty. Keep the output stylized." : "",
-    template
-      ? "The route is the primary graphic mark and must be immediately obvious when the complete poster is viewed on a phone. Choose one palette ink for maximum route contrast first, then choose all surrounding fills and linework to support it. Draw the route as one bold stroke of uniform weight, visibly thicker and higher-contrast than every background road, highway, shoreline, water hatch, and decorative outline. Use pale, subdued inks or tints for background linework; never let it compete with the route. Do not use a faint or low-contrast route to make room for a dark background map. Preserve segment breaks and close parallel segments. Keep the complete route clear of labels, decoration and texture."
-      : `Draw the route in ${spec.route.color}, with uniform weight and strong contrast against every adjacent surface. Keep background linework thinner and subdued; it must not share the route's combination of color and weight. Preserve segment breaks. Keep the complete route clear of labels, decoration and texture.`,
-    markerPrompt(spec.route.startMarker, spec.route.finishMarker, spec.route.startName, spec.route.finishName),
-    /^none$/i.test(spec.route.startMarker) && /^none$/i.test(spec.route.finishMarker) ? "Draw no endpoint markers." : "Keep each endpoint marker at its supplied reference position.",
+    ...(overlay ? [
+      hasSatellite ? "The satellite shows the same frame and defines visible terrain patterns. Black margins, if present, are empty. Keep the output stylized." : "",
+      "Use subdued linework for roads and shorelines so the later overlay will be legible. Title place names are display text only.",
+    ] : [
+      `${routeReference ? `Image ${routeReference.index} defines the exact route geometry and endpoints; the schematic locates them within the geography.` : "The schematic defines the exact GPS route, endpoint positions and geographic layout."} Preserve every segment, bend, crossing, out-and-back and gap, in the same position relative to the geography. Do not smooth, straighten, shortcut, add connections, or snap onto nearby roads. Background roads, bridges and shorelines must never become route segments. Title place names are display text only; use the supplied geometry throughout generation and refinement.`,
+      hasSatellite ? "The satellite shows the same frame and defines visible terrain patterns. Its red overlay depicts the same GPS path. Black margins, if present, are empty. Keep the output stylized." : "",
+      template
+        ? "The route is the primary graphic mark and must be immediately obvious when the complete poster is viewed on a phone. Choose one palette ink for maximum route contrast first, then choose all surrounding fills and linework to support it. Draw the route as one bold stroke of uniform weight, visibly thicker and higher-contrast than every background road, highway, shoreline, water hatch, and decorative outline. Use pale, subdued inks or tints for background linework; never let it compete with the route. Do not use a faint or low-contrast route to make room for a dark background map. Preserve segment breaks and close parallel segments. Keep the complete route clear of labels, decoration and texture."
+        : `Draw the route in ${spec.route.color}, with uniform weight and strong contrast against every adjacent surface. Keep background linework thinner and subdued; it must not share the route's combination of color and weight. Preserve segment breaks. Keep the complete route clear of labels, decoration and texture.`,
+      markerPrompt(spec.route.startMarker, spec.route.finishMarker, spec.route.startName, spec.route.finishName),
+      /^none$/i.test(spec.route.startMarker) && /^none$/i.test(spec.route.finishMarker) ? "Draw no endpoint markers." : "Keep each endpoint marker at its supplied reference position.",
+    ]),
     paragraph([
       labeled("Medium", spec.style.medium),
       template
         ? spec.style.palette.length
-          ? `Use only these palette inks: ${spec.style.palette.join(", ")}. Tints and the paper showing through are allowed; do not introduce additional ink colors. Choose their allocation across the route, markers, lettering, and background for clear contrast. Forest and water must also use this palette; reference-image greens and blues are not additional allowed inks.`
-          : "Choose a coherent palette suited to the style and reference imagery, with a clearly distinguished route color."
+          ? `Use only these palette inks: ${spec.style.palette.join(", ")}. Tints and the paper showing through are allowed; do not introduce additional ink colors. Choose their allocation across the ${overlay ? "lettering and background" : "route, markers, lettering, and background"} for clear contrast. Forest and water must also use this palette; reference-image greens and blues are not additional allowed inks.`
+          : overlay ? "Choose a coherent palette suited to the style and reference imagery." : "Choose a coherent palette suited to the style and reference imagery, with a clearly distinguished route color."
         : labeled("Palette", spec.style.palette.join(", ")),
       labeled("Typography", stripTitlePhoneLanguage(spec.style.typography)),
       template && spec.style.texture ? `Atmosphere note (visual appearance only; never print it): ${JSON.stringify(spec.style.texture)}.` : labeled("Texture", spec.style.texture),
@@ -802,7 +815,11 @@ function unannotatedImagePrompt(spec: PosterSpec, template = false): string {
     text,
     people,
     location,
-    posterHasTitle(spec.text.title) ? "Make the title the largest text, with font size at least 8% of poster width. Wrap as needed. Place it in unused space or a separate band without covering or cropping the route." : "There is no title.",
+    posterHasTitle(spec.text.title)
+      ? "Make the title the largest text, with font size at least 8% of poster width. Wrap as needed." +
+        (overlay ? "" : " Place it in unused space or a separate band without covering or cropping the route.")
+      : "There is no title.",
+    overlay && (printed.length || people || location) ? `Group the supplied text in the ${titleArea} of the existing map frame, leaving the rest clear. Keep the geography fixed beneath the lettering.` : "",
     `${location ? "No place annotations beyond the supplied location caption." : "No additional place annotations."} No legend, scale bar, coordinate grid or watermark.`,
   ].filter(Boolean).join("\n\n");
 }

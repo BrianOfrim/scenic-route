@@ -2,11 +2,11 @@
 
 ## Beta implementation
 
-In the composer, switch from **Map** to **Perspective**. The terrain and poster preview occupy the main map area. Camera and design controls use the sidebar on desktop and the resizable editor sheet on mobile. Switching views keeps the draft for the same crop. Changing the crop starts a new camera view. Choose Hero, Dramatic or Overview, or move the camera manually. Select **Use this view** to preview the route and text over Alpine, then choose a style and generate. In the gallery, open the poster and use the edit action to return to the same composer, compare the reference, adjust the finish and save a new copy. A new camera capture or style requires another generation.
+In the composer, switch from **Map** to **Perspective**. The terrain and poster preview occupy the main map area. Camera and design controls use the sidebar on desktop and the resizable editor sheet on mobile. Switching views keeps the draft for the same crop. Changing the crop starts a new camera view. Choose Hero, Dramatic or Overview, or move the camera manually. Choose styles and text while the camera stays interactive. **Generate** captures the current view once for all selected styles. Each selected style uses one poster from the monthly allowance. In the gallery, open the poster and use the edit action to return to the same composer, compare the reference, adjust the finish and save a new copy. A new camera capture or style requires another generation.
 
 The beta is available locally by default. Set `PERSPECTIVE_POSTERS=false` to disable new captures. Production requires `PERSPECTIVE_POSTERS=true` on the API and worker. Complete the rollout checks below before enabling it. Existing owners can still save finish changes with generation disabled.
 
-Version 1 uses a 1536 px long edge. The activity endpoint expands editor crop indices to filtered GPS coordinates and preserves segment gaps. The worker checks the crop revision and image dimensions before calling the configured image model. Private references 1–3 hold the unmarked Alpine JPEG, transparent GPS pass and generated PNG. Only reference 1 goes to the provider. The final PNG and thumbnail include the selected line and text. Source credits appear in the camera UI, outside the artwork.
+Version 1 uses a 1536 px long edge. The activity endpoint expands editor crop indices to filtered GPS coordinates and preserves segment gaps. The worker checks the crop revision and image dimensions before calling the configured image model. Private references 1–3 hold the unmarked Alpine JPEG, transparent GPS pass and generated PNG. Only reference 1 goes to the provider. The final PNG and thumbnail include the selected line and text. The beta camera panel temporarily omits source credits. Review attribution before public rollout.
 
 ## Product scope
 
@@ -18,7 +18,7 @@ In **Customize**, choose **Map** or **Perspective**. Perspective uses a tilted v
 
 1. **Choose a view.** Start with the best full-route composition for the selected aspect ratio. Offer two distinct alternatives and an optional manual camera. Default to ghosted sections behind ridges. Let users change visibility in advanced controls. Show a warning for clipped track or substantial occlusion before generation.
 2. **Choose an art style.** Every style uses the same Alpine reference, an oblique view of aerial imagery draped over elevation data. Users choose the look of the artwork without selecting a renderer. Show the generation cost and what gets sent before the user submits.
-3. **Generate once.** Show progress in the existing gallery. Keep the artwork, GPS line and typography separate. Start with one poster per request.
+3. **Generate once.** Show progress in the existing gallery. Keep the artwork, GPS line and typography separate. Upload the capture once and queue one poster for each selected style.
 4. **Finish the poster.** Show the three curated route treatments for the chosen style, original yellow, custom colour and a hide toggle. Make title, stats and placement editable. Default to a clear area away from the projected track. Preview changes immediately and save them to the poster.
 5. **Reopen, download or share.** Match the latest saved composition across thumbnails, detail view, PNG, sharing and ZIP. Changing the camera, crop, terrain height or art style creates a new background and preserves the previous version. Colour and text edits never invoke the image model.
 

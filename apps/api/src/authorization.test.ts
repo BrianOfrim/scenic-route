@@ -68,6 +68,7 @@ after(async () => {
 });
 
 const mutations: [string, string][] = [
+  ["POST", "/api/poster/background"],
   ["POST", "/api/poster/perspective"],
   ["POST", "/api/activities/import"], ["POST", "/api/activities/remove"],
   ["POST", "/api/poster/landmark"], ["POST", "/api/poster/references"], ["POST", "/api/poster/plan"],
@@ -82,6 +83,40 @@ test("every protected mutation rejects anonymous and foreign-origin requests bef
   }
   const crossSite = await app.request("/api/activities/remove", { method: "POST", headers: { Cookie: `test-user=${alice.id}`, "Sec-Fetch-Site": "cross-site" }, body: "{}" });
   assert.equal(crossSite.status, 403);
+});
+
+test("regular background preview sends map references to Muse 2 and charges once", async t => {
+  const endpoint = "/api/poster/background";
+  const previous = process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY = "test-key";
+  t.after(() => {
+    if (previous === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = previous;
+  });
+  const png = await sharp({ create: { width: 20, height: 30, channels: 3, background: "blue" } }).png().toBuffer();
+  const image = "data:image/png;base64," + png.toString("base64");
+  const body = { references: [image, image], titleArea: "top left", plan: {
+    aspectRatio: "2:3", title: "Lake Agnes", stats: [{ label: "Distance", value: "5 km" }],
+    style: { id: "watercolour", label: "Watercolour", prompt: "Watercolour washes." },
+  } };
+  const before = await getPosterQuota(alice.id);
+  const provider = t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+    const input = JSON.parse(String(init.body));
+    assert.equal(input.model, "meta/muse-image-2");
+    assert.equal(input.aspect_ratio, "2:3");
+    assert.equal(input.input_references.length, 2);
+    assert.match(input.prompt, /No GPS route/);
+    assert.match(input.prompt, /"Lake Agnes"; "5 km"/);
+    assert.match(input.prompt, /top left/);
+    assert.doesNotMatch(input.prompt, /route-only|red overlay/i);
+    return Response.json({ data: [{ b64_json: png.toString("base64") }] });
+  });
+  assert.equal((await request(alice, endpoint, "POST", { ...body, references: [] })).status, 400);
+  const result = await request(alice, endpoint, "POST", body);
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.json(), { image });
+  assert.equal(provider.mock.callCount(), 1);
+  assert.equal((await getPosterQuota(alice.id)).used, before.used + 1);
 });
 
 test("Perspective Lab sends one camera reference and charges only a successful image", async t => {
@@ -440,7 +475,7 @@ test("procedural variants publish together, preserve geography and support priva
   assert.doesNotMatch(outsideSvg, /fill="#b99b45"[^>]*opacity="0.9"><path/);
 });
 
-test("Perspective queues one aerial reference, keeps the GPS private and recomposes without charging", async t => {
+test("Perspective shares one private capture across styles and recomposes without charging", async t => {
   const { GenerationJobQueue } = await import("./generationJobsMemory");
   const { resolveReferences } = await import("./referenceUploads");
   const previous = { ...process.env };
@@ -456,7 +491,7 @@ test("Perspective queues one aerial reference, keeps the GPS private and recompo
       else process.env[key] = previous[key];
     }
   });
-  const size = { width: 1024, height: 1536 };
+  const size = { width: 1152, height: 1536 };
   const terrain = await sharp({ create: { ...size, channels: 3, background: "green" } }).jpeg().toBuffer();
   const mask = await sharp({ create: { ...size, channels: 4, background: "transparent" } })
     .composite([{ input: { create: { width: 12, height: 500, channels: 4, background: "#ffec36" } } }]).png().toBuffer();
@@ -472,41 +507,78 @@ test("Perspective queues one aerial reference, keeps the GPS private and recompo
     return Response.json({ data: [{ b64_json: terrain.toString("base64") }] });
   });
   const before = (await getPosterQuota(alice.id)).used;
-  let id = "";
+  const results: Awaited<ReturnType<typeof generatePoster>> = [];
   const queue = new GenerationJobQueue({
     getActivity, resolveReferences, maxImageOutputs: async () => 1, prepare: buildInitialPoster,
     generate: async (user, body) => {
       const result = await generatePoster(user, body);
-      id = result[0].posterId;
+      results.push(...result);
       return result;
     },
   });
   const track = await request(alice, "/api/activities/42/perspective-track?start=0&end=1");
   const { revision } = await track.json() as { revision: string };
-  const finish = { title: "Alice & <Hill>", subtitle: "", stats: "", placement: "Top" as const, showRoute: true, line: 0 as const };
-  await queue.submit(alice.id, { submissionId: randomUUID(), jobs: [{
-    plan: { referenceBatchId, activity: {}, title: finish.title, subtitle: "", stats: [], style: { id: "perspective", label: "Ghibli", prompt: "paint" }, aspectRatio: "2:3", geography: [], pois: [],
+  const statSettings = {
+    ids: ["title", "distance"], units: "imperial" as const, locationMode: "place" as const,
+    distanceMeters: 1609.344, date: null, sport: null, people: "Sam",
+  };
+  const finish = { title: "Alice & <Hill>", subtitle: "", stats: "1.0 mi · Sam", statSettings, placement: "Top" as const, showRoute: true, showMarkers: true, line: 0 as const };
+  const jobs = (["Ghibli", "Cut Paper"] as const).map((style): import("./generationJobsMemory").JobInput => ({
+    plan: { referenceBatchId, activity: {}, title: finish.title, subtitle: "", stats: [], style: { id: "perspective", label: style, prompt: "paint" }, aspectRatio: "3:4", geography: [], pois: [],
       grounding: [{ index: 1, role: "Alpine", legend: "" }, { index: 2, role: "GPS", legend: "" }] },
     generate: { activityId: 42, referenceBatchId, styleId: "perspective", perspective: {
-      version: 1, style: "Ghibli", format: "2:3", finish,
-      camera: { revision, position: [1,2,3], target: [0,0,0], crop: [0,1], height: 1, span: 0.01, visibility: "Ghosted", center: [0.5,0.5] },
+      version: 1, style, format: "3:4", finish,
+      camera: { revision, endpoints: [[0.25,0.5],[0.75,0.5]], position: [1,2,3], target: [0,0,0], crop: [0,1], height: 1, span: 0.01, visibility: "Ghosted", center: [0.5,0.5] },
     } },
-  }] });
+  }));
+  await assert.rejects(queue.submit(alice.id, { submissionId: randomUUID(), jobs: [jobs[0], jobs[0]] }), /only once/);
+  const batch = { submissionId: randomUUID(), jobs };
+  const accepted = await queue.submit(alice.id, batch);
+  assert.deepEqual(accepted.map(job => job.paletteId), ["Ghibli", "Cut Paper"]);
+  assert.deepEqual(await queue.submit(alice.id, batch), accepted);
   await Promise.all(queue.dispatch());
   assert.deepEqual(queue.list(alice.id), []);
-  assert.ok(id);
+  assert.deepEqual(results.map(p => p.styleName).sort(), ["Cut Paper", "Ghibli"]);
+  assert.equal(new Set(results.map(p => p.posterId)).size, 2);
+  assert.equal(results[0].batchId, referenceBatchId);
+  assert.equal(results[1].batchId, referenceBatchId);
+  assert.notEqual(results[0].prompt, results[1].prompt);
+  const id = results[0].posterId;
   const url = "/api/posters/" + id;
   assert.equal((await request(bob, url + "/ref-2.png")).status, 404);
   assert.equal((await request(alice, url + "/ref-1.png")).headers.get("content-type"), "image/jpeg");
-  const edit = { finish: { ...finish, color: "#cc1122" } };
+  const edit = { finish: { ...finish, showMarkers: false, color: "#cc1122" } };
   assert.equal((await request(bob, url + "/perspective-copy", "POST", edit)).status, 404);
   const response = await request(alice, url + "/perspective-copy", "POST", edit);
   assert.equal(response.status, 201);
-  const copy = await response.json() as { posterId: string };
+  const copy = await response.json() as { posterId: string; perspective: { finish: typeof finish } };
+  assert.deepEqual(copy.perspective.finish.statSettings, statSettings);
+  assert.equal((await request(alice, url + "/perspective-copy", "POST", {
+    finish: { ...finish, statSettings: { ...statSettings, units: "invalid" } },
+  })).status, 400);
+  assert.equal(copy.perspective.finish.showMarkers, false);
+  const startPixel = async (poster: string) => sharp((await store.get(alice.id, poster + ".png"))!)
+    .extract({ left: 288, top: 768, width: 1, height: 1 }).removeAlpha().raw().toBuffer();
+  assert.deepEqual([...await startPixel(id)], [47, 158, 68]);
+  assert.notDeepEqual(await startPixel(copy.posterId), await startPixel(id));
   assert.notEqual(copy.posterId, id);
   assert.notDeepEqual(await store.get(alice.id, id + ".png"), await store.get(alice.id, copy.posterId + ".png"));
-  assert.equal(provider.mock.callCount(), 1);
-  assert.equal((await getPosterQuota(alice.id)).used, before + 1);
+  assert.equal(provider.mock.callCount(), 2);
+  assert.equal((await getPosterQuota(alice.id)).used, before + 2);
+});
+
+test("route-only context returns editor data without map lookups", async t => {
+  const provider = t.mock.method(globalThis, "fetch", async () => {
+    throw new Error("Unexpected external request");
+  });
+  const url = "/api/poster/context/42?geography=route&features=named-water,lakes,cemeteries";
+  const response = await request(alice, url);
+  assert.equal(response.status, 200);
+  const context = await response.json() as { latlng: number[][]; featureIds: string[]; stats: unknown[] };
+  assert.deepEqual(context.latlng, [[51,-115],[51.1,-115.1]]);
+  assert.ok(context.stats.length);
+  assert.deepEqual(context.featureIds, []);
+  assert.equal(provider.mock.callCount(), 0);
 });
 
 test("Perspective crops retain full GPS detail and segment gaps and respect the beta flag", async t => {

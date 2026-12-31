@@ -1,3 +1,5 @@
+import { AISelectionCount, ComposerLoading, generateImageLabel, PosterSection, ThemeChoiceCard } from "./ComposerControls";
+import { BackgroundPreview } from "./BackgroundPreview";
 import { ThemeSections } from "./ThemeSections";
 import { PaletteChips } from "./PaletteChips";
 import { generationPlan, isTheme, type ProceduralExtent, type Theme } from "./procedural/themes";
@@ -7,11 +9,12 @@ import { GEOGRAPHY_BUCKETS, GEOGRAPHY_VERSION, automaticGeographyAllowance, load
 import { beginGeneration } from "../gallery/generationState";
 import { ThemeExamples } from "./ThemeExamples";
 import { locationCaption, locationInput } from "./location";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
   fetchPosterCapabilities,
   fetchPosterQuota,
   fetchPosterContext,
+  fetchPosterRoute,
   fetchPosterLocation,
   fetchPosterGeography,
   formatKm,
@@ -599,79 +602,6 @@ function CropRangeSlider({
   );
 }
 
-function SectionTitle({ title, beta }: { title: string; beta?: boolean }) {
-  return (
-    <>
-      {title}
-      {beta ? <span className="beta-mark">Beta</span> : null}
-    </>
-  );
-}
-
-function PosterSection({
-  title,
-  accordion,
-  children,
-  className = "",
-  hint,
-  open,
-  busy,
-  showTitle = true,
-  beta = false,
-}: {
-  title: string;
-  accordion: boolean;
-  children: ReactNode;
-  className?: string;
-  hint?: ReactNode;
-  open?: boolean;
-  busy?: boolean;
-  showTitle?: boolean;
-  beta?: boolean;
-}) {
-  const [expanded, setExpanded] = useState(Boolean(open));
-  if (accordion) {
-    return (
-      <div className={`panel-block ${className}`.trim()} aria-busy={busy || undefined}>
-        <details
-          className="poster-section-details"
-          open={expanded}
-          onToggle={(event) => setExpanded(event.currentTarget.open)}
-        >
-          <summary>
-            <span className="eyebrow">
-              <SectionTitle title={title} beta={beta} />
-            </span>
-            {hint}
-          </summary>
-          {children}
-        </details>
-      </div>
-    );
-  }
-  return (
-    <div className={`panel-block ${className}`.trim()} aria-busy={busy || undefined}>
-      {showTitle ? (
-        hint ? (
-          <div className="eyebrow-row">
-            <div className="eyebrow">
-              <SectionTitle title={title} beta={beta} />
-            </div>
-            {hint}
-          </div>
-        ) : (
-          <div className="eyebrow">
-            <SectionTitle title={title} beta={beta} />
-          </div>
-        )
-      ) : (
-        hint
-      )}
-      {children}
-    </div>
-  );
-}
-
 type ModelRef = { role: string; legend?: string; dataUrl: string };
 
 export type PosterSheetSnap = "peek" | "half" | "full";
@@ -717,6 +647,7 @@ type Props = {
   onBindGeoEdit?: (handler: (edit: GeoEdit) => void) => void;
   onRouteOnlyChange?: (routeOnly: boolean) => void;
   stage: HTMLElement | null;
+  perspectiveEnabled: boolean;
   refineFrom?: PosterRecord | null;
   dismissPoi?: { name: string; nonce: number } | null;
   dismissArea?: { name: string; nonce: number } | null;
@@ -759,6 +690,7 @@ export function PosterPanel({
   onBindGeoEdit,
   onRouteOnlyChange,
   stage,
+  perspectiveEnabled: enabledAtStartup,
   refineFrom: source,
   dismissPoi,
   dismissArea,
@@ -783,8 +715,12 @@ export function PosterPanel({
   });
   const printSubmissions = useRef(new Map<Theme, { key: string; id: string }>());
   const savedPerspective = source?.styleId === "perspective" ? source : undefined;
+  const savedFinish = savedPerspective?.perspective?.finish;
+  const savedStats = savedFinish?.statSettings;
+  // Early Perspective posters stored a free-form line without individual stat IDs.
+  const [caption, setCaption] = useState(savedStats ? savedStats.caption : savedFinish?.stats || undefined);
   const refineFrom = savedPerspective ? null : source;
-  const [perspectiveEnabled, setPerspectiveEnabled] = useState(false);
+  const [perspectiveEnabled, setPerspectiveEnabled] = useState(enabledAtStartup);
   const [perspectiveOpen, setPerspectiveOpen] = useState(!!savedPerspective);
   const [startedPerspective, setStartedPerspective] = useState(!!savedPerspective);
   const [savingPerspective, setSavingPerspective] = useState(false);
@@ -793,7 +729,7 @@ export function PosterPanel({
     let cancelled = false;
     fetchPosterQuota().then(quota => { if (!cancelled) {
       setSelectionLimit(quota.imageLimits.selections ?? Infinity);
-      setPerspectiveEnabled(!!quota.perspectiveEnabled);
+      if (quota.perspectiveEnabled !== undefined) setPerspectiveEnabled(quota.perspectiveEnabled);
     } }).catch(() => {});
     return () => { cancelled = true; };
   }, []);
@@ -886,7 +822,7 @@ export function PosterPanel({
   const [cropStart, setCropStart] = useState(0);
   const [cropEnd, setCropEnd] = useState(1);
   const location = locationMode === "coordinates" ? cropCoordinates(context?.latlng ?? [], cropStart, cropEnd) : locationCaption(placeLocation);
-  const [showRouteMarkers, setShowRouteMarkers] = useState(seeded?.showRouteMarkers ?? true);
+  const [showRouteMarkers, setShowRouteMarkers] = useState(savedFinish?.showMarkers ?? seeded?.showRouteMarkers ?? true);
   const routeOnly = true; // Annotations are paused; retain saved annotation data for older posters.
   const [landmarkQuery, setLandmarkQuery] = useState("");
   const [lookingUp, setLookingUp] = useState(false);
@@ -937,17 +873,28 @@ export function PosterPanel({
   const activeImageModelIds = imageModels.map((model) => model.id);
   const imageModelFor = (id: string) => imageModels.find((model) => model.id === id);
 
+  // Reuse the map context when available. If the user switches while annotation
+  // searches are pending, initialize from the route alone and ignore late results.
+  const loadedMapQuery = useRef<string | null>(null);
   useEffect(() => {
     let cancelled = false;
     const activityChanged = cropActivityId.current !== activityId;
+    if (!activityChanged && (perspectiveOpen || loadedMapQuery.current === featureQuery)) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     if (activityChanged) {
       setContext(null);
       setError(null);
     }
-    fetchPosterContext(activityId, featureIds, featureQuery)
+    const request = perspectiveOpen
+      ? fetchPosterRoute(activityId)
+      : fetchPosterContext(activityId, featureIds, featureQuery);
+    request
       .then((next) => {
         if (cancelled) return;
+        loadedMapQuery.current = perspectiveOpen ? null : featureQuery;
         setContext(next);
         const incomingPois = next.pois.map((poi) => poi.name);
         const incomingTrails = (next.namedWays ?? []).map((trail) => trail.name);
@@ -1040,22 +987,26 @@ export function PosterPanel({
             setLabels(incomingPois);
             setTrailNames(incomingTrails);
             setAreaNames(incomingAreas);
-            setTitle(next.activity.name || "Ride");
-            setLocationOverride(null);
-            setLocationMode("place");
-            setDateOverride(null);
-            setSportOverride(null);
-            setDistanceOverrideMeters(null);
+            setTitle(savedStats?.ids.includes("title") ? savedFinish!.title : savedFinish?.title || next.activity.name || "Ride");
+            setLocationOverride(savedStats?.ids.includes("location") ? savedFinish!.subtitle : savedFinish?.subtitle || null);
+            setLocationMode(savedStats?.locationMode ?? "place");
+            setDateOverride(savedStats?.date ?? null);
+            setSportOverride(savedStats?.sport ?? null);
+            setDistanceOverrideMeters(savedStats?.distanceMeters ?? null);
             setSuggestedLocation("");
             const crop = savedPerspective?.perspective?.camera.crop;
             const [start, end] = clampCrop(next.latlng.length, crop?.[0] ?? 0, crop?.[1] ?? next.latlng.length - 1);
             setCropStart(start);
             setCropEnd(end);
             setPlacesEdited(false);
-            setStatIds(DEFAULT_STAT_IDS);
-            setStatUnits("metric");
-            setPeople(defaultPeople);
-            setPeopleEnabled(false);
+            setStatIds(savedStats?.ids ?? (savedFinish ? [
+              ...(savedFinish.title ? ["title"] : []),
+              ...(savedFinish.subtitle ? ["location"] : []),
+              ...(caption ? ["caption"] : []),
+            ] : DEFAULT_STAT_IDS));
+            setStatUnits(savedStats?.units ?? "metric");
+            setPeople(savedStats?.people ?? defaultPeople);
+            setPeopleEnabled(savedStats?.people != null);
             setStartPlace("");
             setFinishPlace("");
             setCustomPois([]);
@@ -1082,7 +1033,7 @@ export function PosterPanel({
     return () => {
       cancelled = true;
     };
-  }, [activityId, featureQuery]);
+  }, [activityId, featureQuery, perspectiveOpen]);
 
   const croppedLatLng = useMemo(() => {
     if (!context?.latlng?.length) return [];
@@ -1303,7 +1254,7 @@ export function PosterPanel({
     return () => onGeometryLoadingChange?.(false);
   }, [loading, geographyPending, onGeometryLoadingChange]);
   useEffect(() => {
-    if (!geographyFrameKey) return;
+    if (perspectiveOpen || !geographyFrameKey) return;
     setGeographyLayerErrors({});
     if (geographyResult?.key === geographyFrameKey) return;
     let cancelled = false;
@@ -1323,10 +1274,10 @@ export function PosterPanel({
       });
     }, 250);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [geographyFrameKey, geographyRetry, GEOGRAPHY_VERSION]);
+  }, [perspectiveOpen, geographyFrameKey, geographyRetry, GEOGRAPHY_VERSION]);
   useEffect(() => {
     setGeographyLayerLoading(null);
-    if (geographyMode !== "manual" || !geographyScene) return;
+    if (perspectiveOpen || geographyMode !== "manual" || !geographyScene) return;
     const loaded = loadedGeographyIds(geographyScene);
     const id = featureIds.find(id => id in GEOGRAPHY_BUCKETS && id !== "cemeteries"
       && !loaded.includes(id) && !geographyLayerErrors[id]);
@@ -1343,7 +1294,7 @@ export function PosterPanel({
         [id]: err instanceof Error ? err.message : "Could not load this layer" }));
     }).finally(() => { if (!cancelled) setGeographyLayerLoading(null); });
     return () => { cancelled = true; };
-  }, [geographyFrameKey, geographyScene, geographyMode, featureIds, geographyLayerErrors]);
+  }, [perspectiveOpen, geographyFrameKey, geographyScene, geographyMode, featureIds, geographyLayerErrors]);
   const geographyWays = useMemo(() => geographyScene
     ? { ...geographyScene.ways, cemeteries: context?.ways.cemeteries ?? { type: "FeatureCollection" as const, features: [] } }
     : null, [geographyScene, context?.ways.cemeteries]);
@@ -1429,8 +1380,9 @@ export function PosterPanel({
       statUnits,
     );
     const edited = available.map(stat => ({ ...stat, value: stat.id === "date" ? dateOverride ?? stat.value : stat.id === "sport" ? sportOverride ?? stat.value : stat.id === "distance" && distanceOverrideMeters !== null ? formatDistance(distanceOverrideMeters, statUnits) : stat.value }));
+    if (caption !== undefined) edited.push({ id: "caption", label: "Saved stats", value: caption });
     return [{ id: "title", label: "Title", value: title }, ...edited, { id: "location", label: "Location", value: location.trim() }];
-  }, [context, title, statUnits, location, dateOverride, sportOverride, distanceOverrideMeters]);
+  }, [context, title, statUnits, location, dateOverride, sportOverride, distanceOverrideMeters, caption]);
 
   const selectedStats = useMemo(() => {
     return listedStats.filter((item) => statIds.includes(item.id) && (item.id === "title" || item.value));
@@ -1664,8 +1616,10 @@ export function PosterPanel({
     [onCropChange, onBreaksChange, onStopsChange, onWaysChange, onSchematicLayersChange, onGeoMaskChange],
   );
 
+  // Perspective captures its own Alpine imagery and route pass.
+  const prepareMapReferences = needsModel && !perspectiveOpen;
   useEffect(() => {
-    if (!needsModel || croppedLatLng.length < 2 || !groundingBbox) {
+    if (!prepareMapReferences || croppedLatLng.length < 2 || !groundingBbox) {
       setSchematicUrl(null);
       setRouteReferenceUrl(null);
       setSatelliteUrl(null);
@@ -1700,10 +1654,10 @@ export function PosterPanel({
       performance.clearMeasures("schematic.render-and-png");
       performance.measure("schematic.render-and-png", { start: renderStart, end: performance.now() });
     }
-  }, [needsModel, visibleWays, croppedLatLng, croppedRouteBreaks, groundingBbox, posterPois, posterWays, posterAreas, aspectRatio, schematicLayers, showRouteMarkers]);
+  }, [prepareMapReferences, visibleWays, croppedLatLng, croppedRouteBreaks, groundingBbox, posterPois, posterWays, posterAreas, aspectRatio, schematicLayers, showRouteMarkers]);
 
   useEffect(() => {
-    if (!needsModel || croppedLatLng.length < 2 || !satelliteBbox || maxRefs < 3) {
+    if (!prepareMapReferences || croppedLatLng.length < 2 || !satelliteBbox || maxRefs < 3) {
       satelliteShotRef.current = null;
       setSatelliteShot(null);
       setSatelliteUrl(null);
@@ -1738,11 +1692,11 @@ export function PosterPanel({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [needsModel, croppedLatLng, satelliteBbox, aspectRatio, maxRefs]);
+  }, [prepareMapReferences, croppedLatLng, satelliteBbox, aspectRatio, maxRefs]);
 
   useEffect(() => {
     const shot = satelliteShot;
-    if (!needsModel || !shot || croppedLatLng.length < 2) return;
+    if (!prepareMapReferences || !shot || croppedLatLng.length < 2) return;
     let cancelled = false;
     void renderMaskedSatellite(shot, {
       latlng: croppedLatLng,
@@ -1759,10 +1713,10 @@ export function PosterPanel({
     return () => {
       cancelled = true;
     };
-  }, [needsModel, satelliteShot, satelliteMask, croppedLatLng, croppedRouteBreaks, showRouteMarkers]);
+  }, [prepareMapReferences, satelliteShot, satelliteMask, croppedLatLng, croppedRouteBreaks, showRouteMarkers]);
 
   useEffect(() => {
-    if (!needsModel) return;
+    if (!prepareMapReferences) return;
     const layers = groundingLayers(
       schematicUrl,
       routeReferenceUrl,
@@ -1786,7 +1740,7 @@ export function PosterPanel({
       cancelled = true;
     };
   }, [
-    needsModel,
+    prepareMapReferences,
     schematicUrl,
     routeReferenceUrl,
     satelliteUrl,
@@ -1800,8 +1754,8 @@ export function PosterPanel({
   ]);
 
 
-  async function ensureSatellite(): Promise<string | null> {
-    if (maxRefs < 3 || croppedLatLng.length < 2 || !satelliteBbox) return null;
+  async function ensureSatellite(includeRoute = true): Promise<string | null> {
+    if (maxRefs < (includeRoute ? 3 : 2) || croppedLatLng.length < 2 || !satelliteBbox) return null;
     try {
       const key = JSON.stringify([satelliteBbox, aspectRatio]);
       const cached = satelliteShotRef.current;
@@ -1816,6 +1770,7 @@ export function PosterPanel({
         setSatelliteShot(shot);
       }
       return await renderMaskedSatellite(shot, {
+        includeRoute,
         latlng: croppedLatLng,
         routeBreaks: croppedRouteBreaks,
         routeMarkers: routeMarkerMode(showRouteMarkers, croppedLatLng),
@@ -2298,7 +2253,7 @@ export function PosterPanel({
     const hi = nextEnd === cropEnd ? nextEnd : snapIndex(nextEnd, stopIndexes, radius);
     const [start, end] = clampCrop(context.latlng.length, lo, hi);
     // Discard a stale projection without fetching terrain as the crop handles move.
-    if (start !== cropStart || end !== cropEnd) setStartedPerspective(false);
+    if (!perspectiveOpen && (start !== cropStart || end !== cropEnd)) setStartedPerspective(false);
     setCropStart(start);
     setCropEnd(end);
   }
@@ -2312,7 +2267,7 @@ export function PosterPanel({
     <div className="theme-selection-groups">
       <p className="muted">Mix themes from both sections. Each selected palette creates one poster.</p>
       <ThemeSections groups={THEME_GROUPS} aiStatus={<>
-        {needsModel && <p>{modelSlots.length}{Number.isFinite(selectionLimit) ? ` of ${selectionLimit}` : ""} AI selections</p>}
+        {needsModel && <AISelectionCount count={modelSlots.length} limit={selectionLimit} />}
         {modelSlots.length === selectionLimit && <p className="muted">
           To switch palettes at the limit, choose another palette in a theme with one selected.
         </p>}
@@ -2325,24 +2280,13 @@ export function PosterPanel({
               const active = styleIds.includes(style.id);
               const hasPalettes = showsPalettePicker(style);
               const selected = paletteIdsForStyle(style, paletteIdsByStyle[style.id]);
-              return <div key={style.id} className={`theme-choice-card${active ? " is-selected" : ""}${active && hasPalettes ? " is-expanded" : ""}`}>
-                <button
-                  type="button"
-                  className="theme-choice-card-header"
-                  aria-pressed={active}
-                  aria-expanded={hasPalettes ? active : undefined}
-                  aria-controls={hasPalettes && active ? `theme-card-palettes-${style.id}` : undefined}
-                  onClick={() => toggleStyle(style.id)}
-                >
-                  <span>{style.label}</span>
-                  <span aria-hidden="true">{active ? "✓" : "+"}</span>
-                </button>
-                {active && hasPalettes && <div id={`theme-card-palettes-${style.id}`} className="theme-choice-card-body">
+              return <ThemeChoiceCard key={style.id} label={style.label} selected={active} onToggle={() => toggleStyle(style.id)}>
+                {hasPalettes && <>
                   <div className="subheading">Palette</div>
                   <PaletteChips label={`${style.label} palettes`} choices={paletteChoices(style)}
                     selected={selected} onToggle={id => togglePalette(style.id, id)}/>
-                </div>}
-              </div>;
+                </>}
+              </ThemeChoiceCard>;
             })}
           </div>
         )}
@@ -2442,11 +2386,165 @@ export function PosterPanel({
     else if (dy < -48) nudgeSheet(-1);
   }
 
-  const modeSwitch = (savedPerspective || (perspectiveEnabled && showEditor)) && (
+  const statsSection = (
+    <PosterSection
+      title="Stats on image"
+      accordion={!sheetMode}
+      open
+      showTitle={perspectiveOpen || !sheetMode}
+      className={perspectiveOpen ? "ps-stats" : workflowPane("stats")}
+    >
+      <div className="poster-unit-toggle" role="group" aria-label="Units">
+        <span className="poster-unit-label">Units</span>
+        <div className="poster-unit-options">
+          <label className="check">
+            <input type="radio" name="poster-stat-units" value="metric" disabled={busy} checked={statUnits === "metric"} onChange={() => { setStatUnits("metric"); setDistanceDraft(null); }} />
+            Metric
+          </label>
+          <label className="check">
+            <input type="radio" name="poster-stat-units" value="imperial" disabled={busy} checked={statUnits === "imperial"} onChange={() => { setStatUnits("imperial"); setDistanceDraft(null); }} />
+            Imperial
+          </label>
+        </div>
+      </div>
+      {listedStats.map((stat) => stat.id === "distance" ? (
+        <div key={stat.id} className="poster-stat-edit-row">
+          <label className="check">
+            <input type="checkbox" checked={statIds.includes(stat.id)} disabled={busy} onChange={(event) => setStatIds(current => event.target.checked ? [...current, stat.id] : current.filter(id => id !== stat.id))} />
+            Distance
+          </label>
+          <input className="search" type="number" min="0" step="0.1" aria-label="Display distance" disabled={busy}
+            value={distanceDraft ?? Number.parseFloat(stat.value).toFixed(1)}
+            onChange={(event) => {
+              setDistanceDraft(event.target.value);
+              const meters = distanceToMeters(event.target.valueAsNumber, statUnits);
+              if (meters !== null) setDistanceOverrideMeters(meters);
+            }}
+            onBlur={() => setDistanceDraft(null)} />
+          <span>{statUnits === "imperial" ? "mi" : "km"}</span>
+          {distanceOverrideMeters !== null && <button type="button" className="chip" aria-label="Use recorded distance" title="Use recorded distance" disabled={busy} onClick={() => { setDistanceOverrideMeters(null); setDistanceDraft(null); }}>↺</button>}
+        </div>
+      ) : stat.id === "caption" || stat.id === "title" || stat.id === "date" || stat.id === "sport" || stat.id === "location" ? (
+        <div key={stat.id} className="poster-stat-edit-row">
+          <label className="check">
+            <input type="checkbox" checked={statIds.includes(stat.id)} disabled={busy} onChange={(event) => setStatIds(current => event.target.checked ? [...current, stat.id] : current.filter(id => id !== stat.id))} />
+            {stat.label}
+          </label>
+          <input className="search" aria-label={stat.id === "location" && locationMode === "coordinates" ? "Display coordinates" : `Display ${stat.id}`}
+            value={stat.id === "location" && locationMode === "place" ? placeLocation : stat.value} maxLength={stat.id === "caption" ? 160 : stat.id === "location" ? 200 : stat.id === "title" ? undefined : 80} disabled={busy}
+            readOnly={stat.id === "location" && locationMode === "coordinates"}
+            placeholder={stat.id === "location" ? locationMode === "coordinates" ? "Coordinates unavailable" : "City, Region, Country" : undefined}
+            onChange={(event) => stat.id === "caption" ? setCaption(event.target.value) : stat.id === "title" ? setTitle(event.target.value) : stat.id === "date" ? setDateOverride(event.target.value) : stat.id === "sport" ? setSportOverride(event.target.value) : setLocationOverride(event.target.value)} />
+        </div>
+      ) : (
+        <label key={stat.id} className="check">
+          <input
+            type="checkbox"
+            checked={statIds.includes(stat.id)}
+            onChange={() =>
+              setStatIds((current) =>
+                current.includes(stat.id)
+                  ? current.filter((id) => id !== stat.id)
+                  : [...current, stat.id],
+              )
+            }
+          />
+          {stat.label}
+          {stat.value ? ` — ${stat.value}` : ""}
+        </label>
+      ))}
+      <div className="chip-row" role="group" aria-label="Location format">
+        <button type="button" className={`chip ${locationMode === "place" ? "on" : ""}`} aria-pressed={locationMode === "place"} disabled={busy} onClick={() => setLocationMode("place")}>Place name</button>
+        <button type="button" className={`chip ${locationMode === "coordinates" ? "on" : ""}`} aria-pressed={locationMode === "coordinates"} disabled={busy} onClick={() => setLocationMode("coordinates")}>Coordinates</button>
+      </div>
+      {locationMode === "coordinates" && <p className="muted">Coordinates of the selected route’s midpoint.</p>}
+      {locationMode === "place" && locationOverride === null && locationStatus && <p className="muted">{locationStatus}</p>}
+      {locationMode === "place" && locationOverride !== null && <button type="button" className="chip" onClick={() => setLocationOverride(null)}>Use suggested location</button>}
+      <label className="check">
+        <input type="checkbox" checked={peopleEnabled} disabled={busy} onChange={(event) => setPeopleEnabled(event.target.checked)} />
+        Include people on image
+      </label>
+      <label className="poster-field">
+        People (optional)
+        <textarea
+          rows={2}
+          value={people}
+          maxLength={PEOPLE_INPUT_MAX}
+          disabled={busy || !peopleEnabled}
+          placeholder="Alex, Jordan, Sam"
+          aria-label="People who did this activity"
+          aria-describedby="poster-people-help"
+          onChange={(event) => setPeople(event.target.value)}
+        />
+      </label>
+      <p id="poster-people-help" className="muted">Enter a comma-separated list of names.</p>
+      {peopleEnabled && people && <button type="button" className="text-btn" disabled={busy} onClick={() => setPeople("")}>Clear people</button>}
+      <p className="muted" aria-label="Current stats">{posterStats.map(stat => stat.label === "With" ? `With ${stat.value}` : stat.value).filter(Boolean).join(" · ") || "No stats selected"}</p>
+    </PosterSection>
+  );
+
+  const cropControls = (<>
+    {sheetMode ? (
+      <CropRangeSlider
+        start={cropStart}
+        end={cropEnd}
+        max={lastIndex}
+        stops={stopIndexes}
+        onChange={applyCrop}
+      />
+    ) : (
+      <>
+        <label className="poster-crop-row">
+          <span>Start</span>
+          <input
+            type="range"
+            min={0}
+            max={lastIndex - 1}
+            list="poster-crop-stops"
+            value={cropStart}
+            onChange={(event) => applyCrop(Number(event.target.value), cropEnd)}
+          />
+        </label>
+        <label className="poster-crop-row">
+          <span>End</span>
+          <input
+            type="range"
+            min={1}
+            max={lastIndex}
+            list="poster-crop-stops"
+            value={cropEnd}
+            onChange={(event) => applyCrop(cropStart, Number(event.target.value))}
+          />
+        </label>
+        <datalist id="poster-crop-stops">
+          {stopIndexes.map((index) => (
+            <option key={index} value={index} />
+          ))}
+        </datalist>
+      </>
+    )}
+    <p className={`muted${sheetMode ? " poster-crop-meta" : ""}`}>
+      {formatKm(croppedKm)}
+      {stopIndexes.length
+        ? ` · snaps to ${stopIndexes.length} pause${stopIndexes.length === 1 ? "" : "s"}`
+        : ""}
+    </p>
+  </>);
+  const markerControl = (
+    <label className="check">
+      <input
+        type="checkbox"
+        checked={showRouteMarkers}
+        onChange={(event) => setShowRouteMarkers(event.target.checked)}
+      />
+      Start / finish markers
+    </label>
+  );
+  const modeSwitch = (savedPerspective || perspectiveEnabled) && (
         <div className="composer-mode sheet-from-half" role="group" aria-label="Poster view">
-          <button type="button" aria-pressed={!perspectiveOpen} disabled={busy || savingPerspective || !showEditor}
+          <button type="button" aria-pressed={!perspectiveOpen} disabled={busy || savingPerspective}
             onClick={() => setPerspectiveOpen(false)}>Map</button>
-          <button type="button" aria-pressed={perspectiveOpen} disabled={busy || savingPerspective || (!savedPerspective && croppedLatLng.length < 2)}
+          <button type="button" aria-pressed={perspectiveOpen} disabled={busy || savingPerspective || (!savedPerspective && showEditor && croppedLatLng.length < 2)}
             onClick={() => {
               setStartedPerspective(true);
               setPerspectiveOpen(true);
@@ -2536,16 +2634,34 @@ export function PosterPanel({
         </div>
       )}
       {!sheetMode && modeSwitch}
+      {perspectiveOpen && !useSavedView && !panelCrop && (
+        <div className="panel-block sheet-from-half">
+          {error ? <p className="error">{error}</p> : <ComposerLoading>Loading route…</ComposerLoading>}
+        </div>
+      )}
       {startedPerspective && stage && (useSavedView || panelCrop) && (
-        <Suspense fallback={perspectiveOpen && <p className="panel-block muted">Opening Perspective…</p>}>
+        <Suspense fallback={perspectiveOpen && <div className="panel-block sheet-from-half"><ComposerLoading>Opening Perspective…</ComposerLoading></div>}>
           <PerspectiveStudio
-            key={useSavedView ? savedPerspective.posterId : panelCrop?.join("-")}
+            sheetMode={sheetMode}
+            key={savedPerspective?.posterId ?? activityId}
+            showMarkers={showRouteMarkers}
+            markerControl={markerControl}
+            cropControls={perspectiveOpen && panelCrop ? cropControls : null}
             stage={stage} active={perspectiveOpen} activityId={activityId}
-            savedPoster={useSavedView ? savedPerspective : undefined}
+            selectionLimit={selectionLimit}
+            savedPoster={savedPerspective}
             crop={useSavedView ? undefined : panelCrop}
-            title={statIds.includes("title") ? title : ""}
-            subtitle={statIds.includes("location") ? location : ""}
-            stats={[subtitle, formatPeople(peopleNames)].filter(Boolean).join(" · ")}
+            statsSection={perspectiveOpen && showEditor ? statsSection : null}
+            text={showEditor ? {
+              title: statIds.includes("title") ? title : "",
+              subtitle: statIds.includes("location") ? location : "",
+              stats: [subtitle, formatPeople(peopleNames)].filter(Boolean).join(" · "),
+              statSettings: {
+                ids: statIds, units: statUnits, locationMode, date: dateOverride,
+                sport: sportOverride, distanceMeters: distanceOverrideMeters,
+                people: peopleEnabled ? people : null, caption,
+              },
+            } : undefined}
             onBusy={setSavingPerspective}
             onDone={copy => onGenerationStarted?.(copy)}
           />
@@ -2554,10 +2670,7 @@ export function PosterPanel({
       {!perspectiveOpen && <>
       {loading && !showEditor && (
         <div className="panel-block sheet-from-half">
-          <p className="muted feature-query-block">
-            <span className="spinner" aria-hidden="true" />
-            Loading activity…
-          </p>
+          <ComposerLoading>Loading activity…</ComposerLoading>
         </div>
       )}
       {error && (
@@ -2582,59 +2695,8 @@ export function PosterPanel({
             showTitle={!sheetMode}
             className={workflowPane("crop")}
           >
-            {sheetMode ? (
-              <CropRangeSlider
-                start={cropStart}
-                end={cropEnd}
-                max={lastIndex}
-                stops={stopIndexes}
-                onChange={applyCrop}
-              />
-            ) : (
-              <>
-                <label className="poster-crop-row">
-                  <span>Start</span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={lastIndex - 1}
-                    list="poster-crop-stops"
-                    value={cropStart}
-                    onChange={(event) => applyCrop(Number(event.target.value), cropEnd)}
-                  />
-                </label>
-                <label className="poster-crop-row">
-                  <span>End</span>
-                  <input
-                    type="range"
-                    min={1}
-                    max={lastIndex}
-                    list="poster-crop-stops"
-                    value={cropEnd}
-                    onChange={(event) => applyCrop(cropStart, Number(event.target.value))}
-                  />
-                </label>
-                <datalist id="poster-crop-stops">
-                  {stopIndexes.map((index) => (
-                    <option key={index} value={index} />
-                  ))}
-                </datalist>
-              </>
-            )}
-            <p className={`muted${sheetMode ? " poster-crop-meta" : ""}`}>
-              {formatKm(croppedKm)}
-              {stopIndexes.length
-                ? ` · snaps to ${stopIndexes.length} pause${stopIndexes.length === 1 ? "" : "s"}`
-                : ""}
-            </p>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={showRouteMarkers}
-                onChange={(event) => setShowRouteMarkers(event.target.checked)}
-              />
-              Start / finish markers
-            </label>
+            {cropControls}
+            {markerControl}
             <div className="poster-place-fields">
               {samePlace ? (
                 <input
@@ -3143,107 +3205,14 @@ export function PosterPanel({
             )}
           </PosterSection>}
 
-          <PosterSection
-            title="Stats on image"
-            accordion={!sheetMode}
-            open
-            showTitle={!sheetMode}
-            className={workflowPane("stats")}
-          >
-            <div className="poster-unit-toggle" role="group" aria-label="Units">
-              <span className="poster-unit-label">Units</span>
-              <div className="poster-unit-options">
-                <label className="check">
-                  <input type="radio" name="poster-stat-units" value="metric" disabled={busy} checked={statUnits === "metric"} onChange={() => { setStatUnits("metric"); setDistanceDraft(null); }} />
-                  Metric
-                </label>
-                <label className="check">
-                  <input type="radio" name="poster-stat-units" value="imperial" disabled={busy} checked={statUnits === "imperial"} onChange={() => { setStatUnits("imperial"); setDistanceDraft(null); }} />
-                  Imperial
-                </label>
-              </div>
-            </div>
-            {listedStats.map((stat) => stat.id === "distance" ? (
-              <div key={stat.id} className="poster-stat-edit-row">
-                <label className="check">
-                  <input type="checkbox" checked={statIds.includes(stat.id)} disabled={busy} onChange={(event) => setStatIds(current => event.target.checked ? [...current, stat.id] : current.filter(id => id !== stat.id))} />
-                  Distance
-                </label>
-                <input className="search" type="number" min="0" step="0.1" aria-label="Display distance" disabled={busy}
-                  value={distanceDraft ?? Number.parseFloat(stat.value).toFixed(1)}
-                  onChange={(event) => {
-                    setDistanceDraft(event.target.value);
-                    const meters = distanceToMeters(event.target.valueAsNumber, statUnits);
-                    if (meters !== null) setDistanceOverrideMeters(meters);
-                  }}
-                  onBlur={() => setDistanceDraft(null)} />
-                <span>{statUnits === "imperial" ? "mi" : "km"}</span>
-                {distanceOverrideMeters !== null && <button type="button" className="chip" aria-label="Use recorded distance" title="Use recorded distance" disabled={busy} onClick={() => { setDistanceOverrideMeters(null); setDistanceDraft(null); }}>↺</button>}
-              </div>
-            ) : stat.id === "title" || stat.id === "date" || stat.id === "sport" || stat.id === "location" ? (
-              <div key={stat.id} className="poster-stat-edit-row">
-                <label className="check">
-                  <input type="checkbox" checked={statIds.includes(stat.id)} disabled={busy} onChange={(event) => setStatIds(current => event.target.checked ? [...current, stat.id] : current.filter(id => id !== stat.id))} />
-                  {stat.label}
-                </label>
-                <input className="search" aria-label={stat.id === "location" && locationMode === "coordinates" ? "Display coordinates" : `Display ${stat.id}`}
-                  value={stat.id === "location" && locationMode === "place" ? placeLocation : stat.value} maxLength={stat.id === "location" ? 200 : stat.id === "title" ? undefined : 80} disabled={busy}
-                  readOnly={stat.id === "location" && locationMode === "coordinates"}
-                  placeholder={stat.id === "location" ? locationMode === "coordinates" ? "Coordinates unavailable" : "City, Region, Country" : undefined}
-                  onChange={(event) => stat.id === "title" ? setTitle(event.target.value) : stat.id === "date" ? setDateOverride(event.target.value) : stat.id === "sport" ? setSportOverride(event.target.value) : setLocationOverride(event.target.value)} />
-              </div>
-            ) : (
-              <label key={stat.id} className="check">
-                <input
-                  type="checkbox"
-                  checked={statIds.includes(stat.id)}
-                  onChange={() =>
-                    setStatIds((current) =>
-                      current.includes(stat.id)
-                        ? current.filter((id) => id !== stat.id)
-                        : [...current, stat.id],
-                    )
-                  }
-                />
-                {stat.label}
-                {stat.value ? ` — ${stat.value}` : ""}
-              </label>
-            ))}
-            <div className="chip-row" role="group" aria-label="Location format">
-              <button type="button" className={`chip ${locationMode === "place" ? "on" : ""}`} aria-pressed={locationMode === "place"} disabled={busy} onClick={() => setLocationMode("place")}>Place name</button>
-              <button type="button" className={`chip ${locationMode === "coordinates" ? "on" : ""}`} aria-pressed={locationMode === "coordinates"} disabled={busy} onClick={() => setLocationMode("coordinates")}>Coordinates</button>
-            </div>
-            {locationMode === "coordinates" && <p className="muted">Coordinates of the selected route’s midpoint.</p>}
-            {locationMode === "place" && locationOverride === null && locationStatus && <p className="muted">{locationStatus}</p>}
-            {locationMode === "place" && locationOverride !== null && <button type="button" className="chip" onClick={() => setLocationOverride(null)}>Use suggested location</button>}
-            <label className="check">
-              <input type="checkbox" checked={peopleEnabled} disabled={busy} onChange={(event) => setPeopleEnabled(event.target.checked)} />
-              Include people on image
-            </label>
-            <label className="poster-field">
-              People (optional)
-              <textarea
-                rows={2}
-                value={people}
-                maxLength={PEOPLE_INPUT_MAX}
-                disabled={busy || !peopleEnabled}
-                placeholder="Alex, Jordan, Sam"
-                aria-label="People who did this activity"
-                aria-describedby="poster-people-help"
-                onChange={(event) => setPeople(event.target.value)}
-              />
-            </label>
-            <p id="poster-people-help" className="muted">Enter a comma-separated list of names.</p>
-            {peopleEnabled && people && <button type="button" className="text-btn" disabled={busy} onClick={() => setPeople("")}>Clear people</button>}
-            <p className="muted" aria-label="Current stats">{posterStats.map(stat => stat.label === "With" ? `With ${stat.value}` : stat.value).filter(Boolean).join(" · ") || "No stats selected"}</p>
-          </PosterSection>
+          {statsSection}
 
           <PosterSection
             title="Themes"
             accordion={!sheetMode}
             open
             showTitle={!sheetMode}
-            className={workflowPane("themes")}
+            className={`themes-section ${workflowPane("themes")}`}
             hint={!sheetMode ? themeExamples : undefined}
           >
             {sheetMode && themeExamples}
@@ -3271,6 +3240,16 @@ export function PosterPanel({
                 onChange={(event) => setVibes(event.target.value)}
               />
             </label>}
+            {import.meta.env.DEV && needsModel && groundingBbox && context && modelSlots[0] && (
+              <BackgroundPreview
+                key={activityId}
+                ready={!geographyPending && hasGeographyLayers && croppedLatLng.length >= 2}
+                scene={{ bbox: groundingBbox, aspectRatio, ways: visibleWays ?? undefined,
+                  layers: schematicLayers, latlng: croppedLatLng, routeBreaks: croppedRouteBreaks }}
+                plan={templateRequest([], "", modelSlots[0])}
+                satellite={() => ensureSatellite(false)}
+              />
+            )}
             {sheetMode && !styleIds.length ? <p className="muted">Select a theme to generate</p> : null}
           </PosterSection>
 
@@ -3286,7 +3265,7 @@ export function PosterPanel({
                     || (needsModel && (!title.trim() || !activeImageModelIds.length || modelSlots.length > selectionLimit))}
                   onClick={() => void handleGenerate()}
                 >
-                  {generating ? "Generating…" : `${sheetMode ? "Create" : "Generate"} ${generateCount > 1 ? generateCount + " images" : "image"}`}
+                  {generating ? "Generating…" : generateImageLabel(sheetMode, generateCount)}
                 </button>
                 {planDisabledHint ? <p className="muted">{planDisabledHint}</p> : null}
               </div>

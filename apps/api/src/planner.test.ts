@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildInitialPoster, normalizeVibes, planPoster, type PlannerInput } from "./planner";
+import { buildOverlayPrompt, buildInitialPoster, normalizeVibes, planPoster, type PlannerInput } from "./planner";
 import { MARKER_PLACEMENT_RULE, specToImagePrompt, validatePosterSpec } from "./posterSpec";
 import { resolveImagePrompt } from "./poster";
 
@@ -129,4 +129,17 @@ test("template aspect ratio uses the same normalization as image generation", ()
   const { spec } = buildInitialPoster({ ...input, aspectRatio: "4:5" });
   assert.equal(spec.composition.aspectRatio, "3:4");
   assert.match(spec.finalPrompt, /Aspect ratio: 3:4/);
+});
+
+test("overlay keeps the regular poster brief and replaces all route references", () => {
+  const plan = { ...input, people: ["Jo"], vibes: "Late summer",
+    style: { ...input.style, prompt: "Two-ink print, a bold red route overprinted on the sheet. Big title." } };
+  const overlay = buildOverlayPrompt(plan, true, "bottom right");
+  for (const expected of ["Lunch ride", "12.4 km", "Jo", "Late summer", "zine sans", "orange, teal",
+    "Lakes & ponds", "Image 1: schematic", "Image 2: satellite", "Two-ink print. Big title.", "bottom right"]) {
+    assert.ok(overlay.includes(expected), expected);
+  }
+  assert.doesNotMatch(overlay, /route-only|red overlay|bold red route|draw the route|exact GPS route/i);
+  assert.doesNotMatch(buildOverlayPrompt(plan, false, "top"), /Image 2:/);
+  assert.match(prompt(plan), /bold red route/);
 });

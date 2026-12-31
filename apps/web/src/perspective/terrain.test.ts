@@ -1,4 +1,5 @@
-import { routeField } from "./routeInk";
+import { endpointDots, type Finish } from "./artwork";
+import { routeField, routePixels, treatments } from "./routeInk";
 import { forestDensity, outerForest } from "./forest";
 import { sector } from "./surroundings";
 import { makeStructures } from "./structures";
@@ -20,6 +21,7 @@ import { classify, masks } from "./nature";
 import {
   divisions,
   drape,
+  smoothRegionalTrack,
   elevation,
   frame,
   project,
@@ -476,4 +478,78 @@ test("route ink respects transparent gaps and partial GPS coverage", () => {
   assert.ok(Math.abs(distance[row + 8]) < 0.01);
   assert.ok(distance[row + 40] < 0);
   assert.ok(!active.includes(p + 24));
+});
+
+test("regional smoothing preserves short tracks, endpoints and sharp bends", () => {
+  const points: [number, number][] = [[0, 0], [0.15, 0], [0.15, 0], [0.16, 0.002], [0.17, 0], [0.3, 0], [0.3, 0.2]];
+  assert.equal(smoothRegionalTrack(points, 8_000), points);
+  const line = smoothRegionalTrack(points, 150_000);
+  assert.deepEqual(line[0], points[0]);
+  assert.deepEqual(line.at(-1), points.at(-1));
+  assert.ok(line[3][1] < points[3][1]);
+  assert.deepEqual(line[2], line[1]);
+  line.forEach(([x, y], i) => {
+    assert.ok(Math.hypot(x - points[i][0], y - points[i][1]) * 75_000 <= 40.001);
+  });
+});
+
+test("regional ink smooths screen-space ripples without joining nearby tracks", () => {
+  const width = 160, height = 64;
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let x = 10; x < 150; x++) {
+    for (const y of [23 + Math.round(2 * Math.sin(x * 0.48)), 44]) {
+      for (let offset = -2; offset <= 2; offset++) {
+        data.set([255, 236, 54, 255], 4 * ((y + offset) * width + x));
+      }
+    }
+  }
+  const mask = { data, width, height };
+  const regional = routeField(mask, 140_000);
+  const local = routeField(mask, 8_000);
+  function edgeVariation({ distance, stride, pad }: typeof regional) {
+    const start = (20 + pad) * stride + pad + 25;
+    const samples = distance.slice(start, start + 110);
+    return Math.max(...samples) - Math.min(...samples);
+  }
+  assert.ok(edgeVariation(regional) < edgeVariation(local) / 3);
+  const pixels = routePixels(regional, treatments["AI Diorama"][0]);
+  const alpha = (x: number, y: number) => pixels[4 * (y * width + x) + 3];
+  for (let x = 25; x < 135; x++) {
+    assert.equal(alpha(x, 23), 255);
+    assert.equal(alpha(x, 33), 0);
+    assert.equal(alpha(x, 44), 255);
+  }
+});
+
+test("glossy route edges ignore rim rounding and smooth subpixel steps", () => {
+  const width = 48, height = 32;
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let x = 3; x < width - 3; x++) {
+    for (let y = 14; y <= 18; y++) data.set([255, 236, 54, 255], 4 * (y * width + x));
+  }
+  const render = () => routePixels(routeField({ data, width, height }), treatments["AI Diorama"][0]);
+  const clean = render();
+  data.set([42, 23, 0, 191], 4 * (11 * width + 24));
+  assert.deepEqual(render(), clean);
+  // An extra quarter-covered edge pixel should affect the outline only slightly.
+  data.set([95, 78, 20, 255], 4 * (13 * width + 24));
+  const stepped = render();
+  const alpha = 4 * (12 * width + 24) + 3;
+  assert.ok(stepped[alpha] >= clean[alpha]);
+  assert.ok(stepped[alpha] - clean[alpha] < 40);
+});
+
+test("Perspective markers combine close endpoints and respect clipping and visibility", () => {
+  const finish: Finish = {
+    title: "", subtitle: "", stats: "", placement: "Auto", line: 0,
+    showRoute: true, showMarkers: true,
+  };
+  const dots = endpointDots(finish, [[0.2, 0.3], [0.21, 0.3]], 1000, 1200);
+  assert.deepEqual(dots.map(d => [d.cx, d.cy, d.fill]), [
+    [200, 360, "#c9a227"], [200, 360, "#2f9e44"],
+  ]);
+  assert.equal(endpointDots(finish, [null, [0.7, 0.4]], 1000, 1200)[0].fill, "#111111");
+  assert.deepEqual(endpointDots(finish, [null, null], 1000, 1200), []);
+  assert.deepEqual(endpointDots(finish, undefined, 1000, 1200), []);
+  assert.deepEqual(endpointDots({ ...finish, showRoute: false }, [[0, 0], [1, 1]], 1000, 1200), []);
 });

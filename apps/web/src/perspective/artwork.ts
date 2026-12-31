@@ -17,12 +17,25 @@ export const presets = {
 
 export type ArtStyle = keyof typeof presets;
 export const formats = {
+  "3:4": [1152, 1536],
   "2:3": [1024, 1536],
   "1:1": [1536, 1536],
   "3:2": [1536, 1024],
 } as const;
 export type Format = keyof typeof formats;
+export type StatSettings = {
+  ids: string[];
+  units: "metric" | "imperial";
+  locationMode: "place" | "coordinates";
+  date: string | null;
+  sport: string | null;
+  distanceMeters: number | null;
+  people: string | null;
+  caption?: string;
+};
+
 export type Finish = {
+  statSettings?: StatSettings;
   title: string;
   subtitle: string;
   stats: string;
@@ -30,6 +43,7 @@ export type Finish = {
   line: number;
   color?: string;
   showRoute: boolean;
+  showMarkers?: boolean;
 };
 export type Perspective = {
   version: 1;
@@ -37,6 +51,7 @@ export type Perspective = {
   format: Format;
   finish: Finish;
   camera: {
+    endpoints?: Endpoints;
     position: number[];
     target: number[];
     height: number;
@@ -108,4 +123,38 @@ export function lettering(
   });
   const h = block + 3 * pad;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><defs><linearGradient id="shade" x1="0" x2="0" y1="${top ? 0 : 1}" y2="${top ? 1 : 0}"><stop stop-color="#091c20" stop-opacity=".84"/><stop offset="1" stop-color="#091c20" stop-opacity="0"/></linearGradient></defs><rect y="${top ? 0 : height - h}" width="${width}" height="${h}" fill="url(#shade)"/>${labels.join("")}</svg>`;
+}
+
+type Endpoint = [number, number] | null;
+export type Endpoints = [Endpoint, Endpoint];
+
+export function endpointDots(
+  finish: Finish,
+  endpoints: Endpoints | undefined,
+  width: number,
+  height: number,
+) {
+  if (!finish.showRoute || !finish.showMarkers || !endpoints) return [];
+  const [start, end] = endpoints;
+  const radius = Math.min(width, height) * 0.012;
+  const dot = ([x, y]: [number, number], fill: string, scale = 1) => ({
+    cx: x * width,
+    cy: y * height,
+    r: radius * scale,
+    fill,
+    stroke: "#fff",
+    strokeWidth: radius * 0.23,
+  });
+  if (
+    start &&
+    end &&
+    Math.hypot((start[0] - end[0]) * width, (start[1] - end[1]) * height) <
+      radius * 2.25
+  ) {
+    return [dot(start, "#c9a227", 1.35), dot(start, "#2f9e44", 0.7)];
+  }
+  return [
+    ...(start ? [dot(start, "#2f9e44")] : []),
+    ...(end ? [dot(end, "#111111")] : []),
+  ];
 }

@@ -156,7 +156,7 @@ export async function loadRouteFeatures(
   featureIds?: string[],
   nearRouteM?: Record<string, number>,
   timings?: Record<string, number>,
-  deferGeography = false,
+  mode: "full" | "auto" | "route" = "full",
 ): Promise<PosterContext> {
   const started = performance.now();
   if (!Number.isFinite(activityId) || activityId <= 0) {
@@ -167,7 +167,10 @@ export async function loadRouteFeatures(
   const { latlng, routeBreaks, stops, simplified } = posterTrack(row);
   if (latlng.length < 2) throw new Error(`activity ${activityId} has no GPS track`);
 
-  const features = resolveFeatures(featureIds, nearRouteM);
+  // A route-only request needs the same crop indices and stats as Map, but
+  // must never fall back to the catalog's default Overpass searches.
+  const features = mode === "route" ? [] : resolveFeatures(featureIds, nearRouteM);
+  const deferGeography = mode !== "full";
   const trackBbox = bboxFromLatLng(latlng);
   const trackDiagonal = bboxDiagonal(trackBbox);
   const padM = padMeters(trackDiagonal);

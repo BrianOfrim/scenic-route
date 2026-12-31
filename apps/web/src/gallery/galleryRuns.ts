@@ -304,6 +304,7 @@ export function runHeadline(
     title: string;
     createdAt: string;
     styleId: string;
+    styleName?: string;
     spec?: { style?: { name?: string } };
     model: string;
     modelName?: string;
@@ -312,7 +313,7 @@ export function runHeadline(
   }>,
 ) {
   const newest = posters.reduce((best, item) => (item.createdAt >= best.createdAt ? item : best));
-  const styles = unique(posters.map((item) => styleLabel(item.styleId, item.spec?.style?.name)));
+  const styles = unique(posters.map((item) => styleLabel(item.styleId, item.styleName ?? item.spec?.style?.name)));
   return {
     title: newest.title,
     date: new Date(newest.createdAt).toLocaleString(),

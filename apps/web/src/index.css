@@ -4227,12 +4227,12 @@ button.map-schematic-tip-name:focus-visible {
   min-height: 28px;
   margin-bottom: 0;
 }
-.poster-section-details summary:has(.theme-examples-trigger) { display: flex; align-items: center; gap: 4px; list-style: none; }
-.poster-section-details summary:has(.theme-examples-trigger)::-webkit-details-marker { display: none; }
-.poster-section-details summary:has(.theme-examples-trigger)::before { content: "▸"; color: var(--muted); }
-.poster-section-details[open] summary:has(.theme-examples-trigger)::before { content: "▾"; }
-.poster-section-details summary:has(.theme-examples-trigger)::after { display: none; }
-.poster-section-details summary:has(.theme-examples-trigger) .eyebrow { margin-bottom: 0; }
+.themes-section .poster-section-details summary { display: flex; align-items: center; gap: 4px; list-style: none; }
+.themes-section .poster-section-details summary::-webkit-details-marker { display: none; }
+.themes-section .poster-section-details summary::before { content: "▸"; color: var(--muted); }
+.themes-section .poster-section-details[open] summary::before { content: "▾"; }
+.themes-section .poster-section-details summary::after { display: none; }
+.themes-section .poster-section-details summary .eyebrow { margin-bottom: 0; }
 .poster-section-details summary .theme-examples-trigger { margin-left: auto; }
 .theme-examples-trigger span:first-of-type {
   text-decoration: underline;

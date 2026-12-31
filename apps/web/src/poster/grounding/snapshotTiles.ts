@@ -91,6 +91,7 @@ export function renderMaskedSatellite(
   options: {
     latlng: [number, number][];
     routeBreaks?: number[];
+    includeRoute?: boolean;
     routeMarkers?: false | "ends" | "loop";
     mask?: GeoMask | null;
   },
@@ -111,7 +112,7 @@ export function renderMaskedSatellite(
       if (options.mask && maskIsActive(options.mask)) {
         maskImageToRegion(ctx, project, options.mask, options.latlng);
       }
-      overlayRoute(ctx, project, options.latlng, options.routeBreaks ?? [], options.routeMarkers ?? "ends", frame.scale);
+      if (options.includeRoute !== false) overlayRoute(ctx, project, options.latlng, options.routeBreaks ?? [], options.routeMarkers ?? "ends", frame.scale);
       // Keep the route's edges and reference color free of JPEG compression artifacts.
       resolve(canvas.toDataURL("image/png"));
     };

@@ -1,3 +1,5 @@
+import { frameMeters, regionalStrength } from "./routeScale";
+
 // The same square in Web Mercator is used for both rasters and every GPX point.
 // North is +Y in model space. The square runs from -1 to 1 on each axis.
 export type Point = [number, number];
@@ -28,7 +30,7 @@ export function frame(track: Point[], breaks: number[] = []) {
     cy = (top + bottom) / 2;
   // Allow 28% of the route's longest span on either side.
   const width = Math.max(right - left, bottom - top) * 1.56;
-  const meters = (width * 40075016.686) / Math.cosh(Math.PI * (1 - 2 * cy));
+  const meters = frameMeters(width, cy);
   const points = track.map(
     ([x, y]): Point => [(2 * (x - cx)) / width, (2 * (cy - y)) / width],
   );
@@ -196,6 +198,47 @@ export function elevation(h: Float32Array, x: number, y: number) {
   return dx + dy <= 1
     ? h[a] * (1 - dx - dy) + h[a + 1] * dx + h[b] * dy
     : h[b + 1] * (dx + dy - 1) + h[a + 1] * (1 - dy) + h[b] * (1 - dx);
+}
+
+// Smooth each uninterrupted track separately, before draping it on the DEM.
+// One model unit is half the frame width. Keep local trails exact, then
+// gradually allow up to ~1 display pixel of movement on regional overviews.
+export function smoothRegionalTrack(points: Point[], meters: number): Point[] {
+  const strength = regionalStrength(meters);
+  if (strength <= 0 || points.length < 3) return points;
+  const length = new Float64Array(points.length);
+  for (let i = 1; i < points.length; i++) {
+    length[i] =
+      length[i - 1] +
+      Math.hypot(
+        points[i][0] - points[i - 1][0],
+        points[i][1] - points[i - 1][1],
+      );
+  }
+  // Sample by distance, so dense GPS clusters don't pull the line sideways.
+  const total = length[length.length - 1];
+  function sampler() {
+    let j = 1;
+    return (at: number): Point => {
+      while (j < length.length - 1 && length[j] < at) j++;
+      const t = (at - length[j - 1]) / (length[j] - length[j - 1] || 1);
+      const [x, y] = points[j - 1];
+      return [x + (points[j][0] - x) * t, y + (points[j][1] - y) * t];
+    };
+  }
+  const maxShift = Math.min(0.0015, (40 * 2) / meters);
+  const before = sampler(),
+    after = sampler();
+  return points.map(([x, y], i) => {
+    const window = Math.min(3 * maxShift, length[i], total - length[i]);
+    if (!window) return points[i];
+    const a = before(length[i] - window),
+      b = after(length[i] + window);
+    const dx = (a[0] + b[0]) / 2 - x,
+      dy = (a[1] + b[1]) / 2 - y;
+    const weight = strength * Math.min(0.5, maxShift / Math.hypot(dx, dy));
+    return [x + dx * weight, y + dy * weight];
+  });
 }
 
 export function drape(points: Point[], heights: Float32Array) {

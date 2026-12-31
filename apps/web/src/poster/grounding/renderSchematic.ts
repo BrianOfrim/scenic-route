@@ -4,7 +4,7 @@ import { projectorForBbox } from "./mapFrame";
 
 export type AspectRatio = "3:4" | "2:3" | "1:1" | "4:3" | "16:9";
 
-export const DEFAULT_ASPECT_RATIO: AspectRatio = "3:4";
+export const DEFAULT_ASPECT_RATIO = "3:4" satisfies AspectRatio;
 
 type WayFeature = {
   properties?: { class?: string } | null;

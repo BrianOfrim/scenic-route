@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from "react";
 import { AuthRequiredError, stylizePerspective } from "../api";
 import type { createScene } from "./scene";
 
+import { perspectiveStyleLabel } from "./styleLabel";
 import { presets } from "./artwork";
 
 type Scene = ReturnType<typeof createScene>;
@@ -80,6 +81,7 @@ export function Stylize({
     const { route: layer } = capture;
     return routeField(
       layer.getContext("2d")!.getImageData(0, 0, layer.width, layer.height),
+      capture.meters,
     );
   }, [capture]);
   const overlay = useMemo(() => {
@@ -277,7 +279,7 @@ export function Stylize({
                 }}
               >
                 {Object.keys(presets).map((name) => (
-                  <option key={name}>{name}</option>
+                  <option key={name} value={name}>{perspectiveStyleLabel(name)}</option>
                 ))}
               </select>
               <label htmlFor="pl-direction">Art direction</label>

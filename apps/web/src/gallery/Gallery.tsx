@@ -53,8 +53,8 @@ function posterLabel(
   );
 }
 
-function mixedStyles(posters: { styleId: string }[]) {
-  return new Set(posters.map((item) => item.styleId)).size > 1;
+function mixedStyles(posters: { styleId: string; styleName?: string }[]) {
+  return new Set(posters.map(item => item.styleId === "perspective" ? item.styleName : item.styleId)).size > 1;
 }
 
 function mixedQualities(posters: PosterRecord[]) {
@@ -133,7 +133,7 @@ function GalleryCard({
       {selecting && (
         <label className="gallery-select">
           <input type="checkbox" checked={selected} disabled={selectionBusy}
-            onChange={onToggleSelection} aria-label={`Select ${poster.title}, ${styleLabel(poster.styleId)}`} />
+            onChange={onToggleSelection} aria-label={`Select ${poster.title}, ${styleLabel(poster.styleId, poster.styleName)}`} />
         </label>
       )}
       <button
@@ -161,7 +161,7 @@ function GalleryPendingCard({ image }: { image: PendingImage }) {
       <div className="gallery-pending-caption">
         <strong>{image.title}</strong>
         <p className="muted">{[
-          image.styleId ? styleLabel(image.styleId) : null,
+          image.styleId ? styleLabel(image.styleId, image.styleId === "perspective" ? image.paletteId : undefined) : null,
           image.styleId ? posterPaletteLabel({ styleId: image.styleId, paletteId: image.paletteId }) : null,
         ].filter(Boolean).join(" · ")}</p>
       </div>
@@ -630,7 +630,7 @@ export function Gallery({ onEditSetup, account, tabs, openPosterId = null, onOpe
                   <div className="gallery-pending-image"><strong>Generation failed</strong></div>
                   <div className="gallery-pending-caption">
                     <strong>{image.title}</strong>
-                    {image.styleId && <p className="muted">{styleLabel(image.styleId)}</p>}
+                    {image.styleId && <p className="muted">{styleLabel(image.styleId, image.styleId === "perspective" ? image.paletteId : undefined)}</p>}
                     <p role="alert">{image.error}</p>
                     {image.retryAllowedAt && Date.parse(image.retryAllowedAt) > Date.now() && <p className="muted">Retry available after {new Date(image.retryAllowedAt).toLocaleTimeString()}.</p>}
                     <div className="poster-actions">
