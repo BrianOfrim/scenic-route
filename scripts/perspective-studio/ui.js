@@ -1,11 +1,18 @@
 const $=id=>document.getElementById(id),icon=id=>'<svg aria-hidden="true"><use href="#'+id+'"/></svg>',storeKey='scenic-studio-v2';
-const defaults=[0,1,0,2,1,0,1],pins=[0,1,0,1,0,0,0];
+const defaults=[0,1,0,1,1,0,0],pins=[0,1,0,0,0,0,0];
 let theme=0,tab='type',choices=data.map((d,i)=>({type:defaults[i],mark:pins[i],palette:0,title:d.route,place:d.place,typeScale:1,markScale:1,line:i,showTitle:true,showMarks:true})),hearts=data.map(()=>({type:[],mark:[]})),saved=data.map(()=>null);
-try{const s=JSON.parse(localStorage.getItem(storeKey));if(s){({theme,tab,choices,hearts,saved}=s);if(!s.miniatures){hearts[3].mark=[];choices[3].mark=pins[3];if(saved[3]?.showMarks)saved[3]=null}if(!s.trailMarks){choices[0].mark=0;hearts[0].mark=[];if(saved[0]?.showMarks)saved[0]=null}}
+let previousTitles=false
+try{const s=JSON.parse(localStorage.getItem(storeKey));previousTitles=s?.simpleTitles!==2;if(s){({theme,tab,choices,hearts,saved}=s);if(s.miniatures!==2){hearts[3].mark=[];choices[3].mark=pins[3];if(saved[3]?.showMarks)saved[3]=null}if(!s.trailMarks){choices[0].mark=0;hearts[0].mark=[];if(saved[0]?.showMarks)saved[0]=null}}
  else{const prev=JSON.parse(localStorage.getItem('scenic-studio-v1'));if(prev){choices=prev.choices;hearts=prev.hearts;saved=prev.saved;choices[3].mark=pins[3];saved[3]=null;hearts[3].mark=[];choices[0].type=0;choices[0].mark=0;hearts[0].mark=[];hearts[0].type=[];saved[0]=null}}}catch{}
+if(previousTitles)for(const i of [3,6]){
+ choices[i].type=defaults[i]
+ hearts[i].type=[]
+ if(saved[i]?.showTitle)saved[i]=null
+ else if(saved[i])saved[i].type=defaults[i]
+}
 for(const j of [...choices,...saved])if(j)delete j.jp
 const names=()=>tab==='type'?typeNames:markNames,opts=()=>choices[theme],label=()=>tab==='type'?'title':'marker';
-function persist(){try{localStorage.setItem(storeKey,JSON.stringify({theme,tab,choices,hearts,saved,trailMarks:true,miniatures:true}))}catch{$('storage').textContent='Browser storage is unavailable. Export picks before closing.'}}
+function persist(){try{localStorage.setItem(storeKey,JSON.stringify({theme,tab,choices,hearts,saved,trailMarks:true,miniatures:2,simpleTitles:2}))}catch{$('storage').textContent='Browser storage is unavailable. Export picks before closing.'}}
 let timer;function tell(t){$('notice').textContent=t;clearTimeout(timer);timer=setTimeout(()=>$('notice').textContent='',2500)}
 function btn(txt,fn,cl=''){let b=document.createElement('button');b.className=cl;b.innerHTML=txt;b.onclick=fn;return b}
 const cv=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h})

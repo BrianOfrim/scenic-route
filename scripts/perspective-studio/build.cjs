@@ -3,10 +3,10 @@ const { resolve, sep } = require('node:path');
 if(!process.argv[2])throw new Error('Pass the local palette study directory as the first argument')
 const path=resolve(process.argv[2])+sep
 process.chdir(__dirname)
-const fonts={Cin:'cinzel:500',Yu:'yuji-boku',Kai:'kaisei-tokumin:800',Zen:'zen-kaku-gothic-new:300',BoldZen:'zen-kaku-gothic-new:700',JostLight:'jost:300',Fra:'fraunces',Fi:'fraunces:i',Gro:'bricolage-grotesque',DM:'dm-sans',Cave:'caveat-brush',Lob:'lobster',Bowl:'bowlby-one-sc',Bun:'bungee',Beb:'bebas-neue',Pac:'pacifico',Sat:'satisfy',Fred:'fredoka:700',Mono:'space-mono:700',Corm:'cormorant-garamond:600',Ci:'cormorant-garamond:600:i',Arch:'archivo-black',Yell:'yellowtail',Play:'playfair-display:800:i',Bar:'barlow-condensed:800',Lil:'lilita-one',Ultra:'ultra',Type:'special-elite',Mark:'permanent-marker'};
+const fonts={Calistoga:'calistoga',Outfit:'outfit:700',Instrument:'instrument-serif',SpaceGrotesk:'space-grotesk:700',Syne:'syne:800',Shoulders:'big-shoulders',DMItalic:'dm-serif-display:400:i',Manrope:'manrope:600',Cin:'cinzel:500',Yu:'yuji-boku',Kai:'kaisei-tokumin:800',Zen:'zen-kaku-gothic-new:300',BoldZen:'zen-kaku-gothic-new:700',JostLight:'jost:300',Fra:'fraunces',Fi:'fraunces:i',Gro:'bricolage-grotesque',DM:'dm-sans',Cave:'caveat-brush',Lob:'lobster',Bowl:'bowlby-one-sc',Bun:'bungee',Beb:'bebas-neue',Pac:'pacifico',Sat:'satisfy',Fred:'fredoka:700',Mono:'space-mono:700',Corm:'cormorant-garamond:600',Ci:'cormorant-garamond:600:i',Arch:'archivo-black',Yell:'yellowtail',Play:'playfair-display:800:i',Bar:'barlow-condensed:800',Lil:'lilita-one',Ultra:'ultra',Type:'special-elite',Mark:'permanent-marker'};
 let css='',licenses={};
 for(let [alias,s] of Object.entries(fonts)){
-let [name,w]=s.split(':'),v=['fraunces','dm-sans','bricolage-grotesque'].includes(name)
+let [name,w]=s.split(':'),v=['big-shoulders','fraunces','dm-sans','bricolage-grotesque'].includes(name)
 let dir='node_modules/@fontsource'+(v?'-variable':'')+'/'+name+'/',file=dir+'files/'+name+'-latin-'+(v?'wght':w||400)+'-'+(s.endsWith(':i')?'italic':'normal')+'.woff2';
 css+='@font-face{font-family:'+alias+';font-weight:'+(v?'100 1000':'400')+';src:url(data:font/woff2;base64,'+enc(file)+') format("woff2")}';
 if(alias.endsWith('Zen'))css+='@font-face{font-family:'+alias+';src:url(data:font/woff2;base64,'+enc(file.replace('-latin-','-japanese-'))+') format("woff2");unicode-range:U+3000-9FFF,U+FF00-FFEF}';

@@ -2,7 +2,7 @@ const markNames=[
 ['Breezy flags','Painted pins','Trail signs','Enamel buttons','Race pennants','Leaf & blossom'],
 ['Sprout & flag','Leaf & apple','Jam jars','Candy buttons','Bakery tags'],
 ['Trail diamonds','Arrow & star','Park shields','Blaze discs','Ranger signs'],
-['Race day','Trailhead & lodge','First bloom','Air mail','End of the line'],
+['Race start','Silk pennants','Play & stop','Go & done','Finish tape'],
 ['Paper flags','Sun & pinwheel','Kite tails','Confetti','Cut tags'],
 ['Folded tabs','Bud & bloom','Paper rosettes','Layered rings','Book tabs'],
 ['Survey points','North & target','Section heads','Registration','Grid signs']
