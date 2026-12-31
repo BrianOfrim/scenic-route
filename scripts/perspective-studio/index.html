@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Scenic Route · Design studio</title><style>/*fonts*/
+/*styles*/</style></head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg"><symbol id="heart" viewBox="0 0 24 24"><path d="M12 21 3 12C-3 4 7-1 12 6 17-1 27 4 21 12Z"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15"/></symbol>
+<symbol id="download" viewBox="0 0 24 24"><path d="M4 16V21H20V16M12 3V16M6 10L12 16L18 10"/></symbol>
+<symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol></svg>
+<div class="wrap">
+<header><div class=brand><svg width=41 height=32 viewBox="0 0 48 35"><path d="M5 29H13Q21 29 14 18L10 12Q6 4 15 4H31C42 4 43 16 32 16H27L37 29H43" stroke="currentColor" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" fill="none"/><circle cx="5" cy="29" r="4"/><circle cx="43" cy="29" r="4"/></svg>Scenic Route <span>Design studio</span></div>
+<button class=review id=review>Review picks <b id=count>0 / 7</b></button></header>
+<nav aria-label="Themes" id=themes></nav>
+<main>
+<section class=stage>
+<div class=toolbar><div><h1 id=route></h1><span id=loc></span></div><select id=palette aria-label=Palette></select></div>
+<button id=poster aria-label="Enlarge poster"><canvas width=1536 height=1024 id=art></canvas><span><svg><use href="#expand"/></svg></span></button>
+<div id=key></div>
+<div class=actions><button id=compare>Compare options</button><button id=routes>Compare routes</button><button id=png><svg><use href="#download"/></svg> PNG</button><button id=save class=primary>Save pairing</button></div>
+<details id=tune><summary>Adjust text, size &amp; route</summary>
+<div class=settings>
+<label>Title<input type=text id=title maxlength=70></label><label>Location or caption<input type=text id=place maxlength=90></label>
+<label>Title size<input type=range min=70 max=113 step=1 id=typeScale></label><label>Marker size<input type=range min=70 max=145 step=1 id=markScale></label>
+<label>Route finish<select id=line></select></label>
+<div><label><input type=checkbox id=showTitle> Title</label> <label><input type=checkbox id=showMarks> Markers</label></div>
+</div></details>
+</section>
+<aside>
+<div class=seg><button id=types>Titles</button><button id=marks>Markers</button></div>
+<div class=listTop><span id=hint></span><span id=likes></span></div>
+<div id=options></div>
+<p class=tip>Click to try a design. Heart as many as you like. Save one title and marker pairing per theme.</p>
+</aside>
+</main>
+<footer><span id=storage>Choices stay in this browser. Export your picks to share them.</span><button id=credits>Credits &amp; notes</button></footer>
+</div>
+<dialog id=zoom><div class=zoomtop><strong id=zlabel></strong><button id=zclose>Close ✕</button></div><canvas width=1536 height=1024 id=large></canvas><div id=zbar><button id=prev>←</button><button id=zheart></button><button id=next>→</button></div></dialog>
+<dialog id=board><div class=modalHead><h2 id=heading></h2><button id=close>Close ✕</button></div><div id=tools></div><div id=tiles></div></dialog>
+<div id=notice role=status></div><div id=loader>Preparing type and artwork…</div>
+<script>//code</script></body></html>

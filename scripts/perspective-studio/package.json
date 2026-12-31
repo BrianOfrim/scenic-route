@@ -1,0 +1,33 @@
+{
+  "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^6.0.3",
+    "@fontsource-variable/dm-sans": "^6.0.2",
+    "@fontsource-variable/fraunces": "^6.0.3",
+    "@fontsource/archivo-black": "^6.0.1",
+    "@fontsource/barlow-condensed": "^6.0.2",
+    "@fontsource/bebas-neue": "^6.0.1",
+    "@fontsource/bowlby-one-sc": "^6.0.1",
+    "@fontsource/bungee": "^6.0.2",
+    "@fontsource/caveat-brush": "^6.0.1",
+    "@fontsource/cinzel": "^6.0.1",
+    "@fontsource/cormorant-garamond": "^6.0.2",
+    "@fontsource/fredoka": "^6.0.1",
+    "@fontsource/jost": "^6.0.1",
+    "@fontsource/kaisei-tokumin": "^6.0.1",
+    "@fontsource/lilita-one": "^6.0.0",
+    "@fontsource/lobster": "^6.0.2",
+    "@fontsource/pacifico": "^6.0.2",
+    "@fontsource/permanent-marker": "^6.0.0",
+    "@fontsource/playfair-display": "^6.0.2",
+    "@fontsource/satisfy": "^6.0.0",
+    "@fontsource/shippori-mincho": "^6.0.1",
+    "@fontsource/space-mono": "^6.0.2",
+    "@fontsource/special-elite": "^6.0.0",
+    "@fontsource/ultra": "^6.0.0",
+    "@fontsource/yellowtail": "^6.0.0",
+    "@fontsource/yuji-boku": "^6.0.1",
+    "@fontsource/zen-kaku-gothic-new": "^6.0.1"
+  },
+  "name": "scenic-route-perspective-studio",
+  "private": true
+}

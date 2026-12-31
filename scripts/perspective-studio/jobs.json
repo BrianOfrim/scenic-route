@@ -1,0 +1,86 @@
+[
+  {
+    "id": "beehive-ghibli",
+    "r": "beehive",
+    "s": "ghibli",
+    "route": "Big Beehive",
+    "place": "Banff, Alberta",
+    "style": "Ghibli",
+    "prompt": "Pearl light after a passing shower, cool mist blue mountains, wet mint and jade forests, blue teal lake, deep slate blue shadows. Soft overcast breaks of light. Avoid yellow-green. Palette reference, never print colour codes: #ecf2dd, #a3c3cf, #74a687, #357f92, #243f56. Repaint the entire scene as a luminous hand-painted Studio Ghibli landscape background. Use opaque gouache with fine pencil contours, layered cel-painted forms, rain-fresh foliage and atmospheric layers. Soft patches of sunlight move across the terrain. Give distant details a delicate misty blue wash and nearby textures small expressive brush marks. Preserve the actual season and geography. No photographic textures, characters or fantasy landmarks. Lake Agnes, a small alpine lake, a narrow rocky crest and densely forested mountain slopes. Preserve every switchback, the rocky slopes and the exact outline of the lake. Use the input as a strict registration guide. Lock the exact oblique aerial camera, scale, angle and crop. Keep geography aligned edge to edge across the entire 3:2 frame. No horizon or sky, no added objects, no labels, lettering, graphic paths, highlighted routes, borders or symbols. Pearl light after a passing shower, cool mist blue mountains, wet mint and jade forests, blue teal lake, deep slate blue shadows. Soft overcast breaks of light. Avoid yellow-green.",
+    "original": "Summer Meadow",
+    "name": "After Rain",
+    "colors": "ecf2dd a3c3cf 74a687 357f92 243f56"
+  },
+  {
+    "id": "camrose-crossing",
+    "r": "camrose",
+    "s": "crossing",
+    "route": "Pedals and Pints",
+    "place": "Camrose, Alberta",
+    "style": "Animal Crossing",
+    "prompt": "Vanilla cream paths, strawberry pink cottage roofs and accents across neighbourhoods, pistachio lawns and leaf-green trees, pastel aqua ponds, soft plum shadows. Keep everything miniature and geographically faithful. Palette reference, never print colour codes: #fff1dc, #f9bbc3, #b1d77f, #63b8ca, #69516e. Animal Crossing-inspired cozy countryside landscape. Rebuild the entire image as a charming polished 3D life-sim scene. Round puffy green trees, softly bevelled grass terraces with tiny triangular leaf patterns, scalloped sandy shorelines, sparkling aqua water with little white ripples, smooth toy-like rocks. Where buildings exist, use miniature cottages and shops with candy-coloured roofs and softly rounded corners. Soft ambient occlusion, clear daylight. Follow the geography exactly. Keep houses and vegetation in scale. No characters, icons, UI or added landmarks. Flat Canadian prairie town. Trace the curves of the residential streets, blocks, wooded ravines, ponds and playing fields precisely. Keep buildings tiny. No mountains. Use the input as a strict registration guide. Lock the exact oblique aerial camera, scale, angle and crop. Keep geography aligned edge to edge across the entire 3:2 frame. No horizon or sky, no added objects, no labels, lettering, graphic paths, highlighted routes, borders or symbols. Vanilla cream paths, strawberry pink cottage roofs and accents across neighbourhoods, pistachio lawns and leaf-green trees, pastel aqua ponds, soft plum shadows. Keep everything miniature and geographically faithful.",
+    "original": "Island Day",
+    "name": "Strawberry Picnic",
+    "colors": "fff1dc f9bbc3 b1d77f 63b8ca 69516e"
+  },
+  {
+    "id": "cabot-wpa",
+    "r": "cabot",
+    "s": "wpa",
+    "route": "Cabot Trail",
+    "place": "Cape Breton, Nova Scotia",
+    "style": "1930s WPA",
+    "prompt": "Restrained five-ink cool coastal print: parchment highlights, sea mist ridges, malachite forest, rich marine blue sea, midnight navy shadow. No golden orange or red inks. Palette reference, never print colour codes: #faf0d4, #94bdb2, #4d846d, #266485, #132e42. Redraw the entire landscape as the illustration for a 1930s WPA Federal Art Project national park poster. Hand-pulled silkscreen on warm cream stock. Bold, beautifully simplified interlocking silhouettes. Long graphic shadows and a few horizontal slivers of reflected light. Group buildings into rhythmic blocks of tiny roof planes. Use crisp hand-drawn edges, sparse ink grain and flat spot colours throughout. Eliminate photographic detail and gradients. Full bleed artwork without lettering, logos, frames or badges. An immense Atlantic coastal landscape seen from high above. Follow the shoreline, headlands, sea, lakes and forested highland ridges precisely. Preserve all geographic boundaries at regional scale. Use the input as a strict registration guide. Lock the exact oblique aerial camera, scale, angle and crop. Keep geography aligned edge to edge across the entire 3:2 frame. No horizon or sky, no added objects, no labels, lettering, graphic paths, highlighted routes, borders or symbols. Restrained five-ink cool coastal print: parchment highlights, sea mist ridges, malachite forest, rich marine blue sea, midnight navy shadow. No golden orange or red inks.",
+    "original": "Golden Hour",
+    "name": "Pacific Coast",
+    "colors": "faf0d4 94bdb2 4d846d 266485 132e42"
+  },
+  {
+    "id": "beehive-diorama",
+    "r": "beehive",
+    "s": "diorama",
+    "route": "Big Beehive",
+    "place": "Banff, Alberta",
+    "style": "AI Diorama",
+    "prompt": "Cool neutral studio light. Limestone highlights, silver grey granite, deep fir green flocking, glacial blue resin lake, dark slate shadows. No warm yellow or brown tint. Palette reference, never print colour codes: #f1eee4, #9daab4, #517a66, #337f9f, #243743. A macro photograph of an exquisite handcrafted museum landscape diorama. Rebuild everything in three dimensions as a physical miniature. Hand-carved painted plaster relief, finely weathered rock, plush green model railway flocking, tiny clusters of moss and scale trees, fine gravel, still satin resin water with clean natural shores. Where present, build tiny architectural models with individual roofs and recessed streets. Preserve the actual vegetation and season. Keep details proportional to the geographic scale, distant forests as fine textured masses. Cool raking studio daylight, crisp contact shadows, subtle optical focus falloff at the far edge. Edge to edge terrain, no visible plinth or table. Completely replace photographic textures with this medium. Lake Agnes, a small alpine lake, a narrow rocky crest and densely forested mountain slopes. Preserve every switchback, the rocky slopes and the exact outline of the lake. Use the input as a strict registration guide. Lock the exact oblique aerial camera, scale, angle and crop. Keep geography aligned edge to edge across the entire 3:2 frame. No horizon or sky, no added objects, no labels, lettering, graphic paths, highlighted routes, borders or symbols. Cool neutral studio light. Limestone highlights, silver grey granite, deep fir green flocking, glacial blue resin lake, dark slate shadows. No warm yellow or brown tint.",
+    "original": "Moss & Stone",
+    "name": "Granite & Fir",
+    "colors": "f1eee4 9daab4 517a66 337f9f 243743"
+  },
+  {
+    "id": "cabot-cutpaper",
+    "r": "cabot",
+    "s": "cutpaper",
+    "route": "Cabot Trail",
+    "place": "Cape Breton, Nova Scotia",
+    "style": "Cut Paper",
+    "prompt": "Five saturated paper stocks only. Ivory highlights, bold marigold yellow sunlit headlands, emerald teal woods, vivid ultramarine cobalt ocean cut from one sheet, deep ink violet shadows. Palette reference, never print colour codes: #fff5df, #f5ac28, #227c72, #3051d1, #171741. Turn the entire landscape into a bold hand-cut paper collage. Use large interlocking shapes scissored from matte coloured paper, with visibly uneven edges, tiny exposed white fibres and a few lifted corners casting short shadows.  Build woodland from overlapping scalloped silhouettes, slopes from angular facets and streets from slender ivory strips with tiny geometric roof cutouts. Keep every major boundary aligned. Simplify small details dramatically. Flat solid colours throughout, no photographic texture, gradients or contour bands. An immense Atlantic coastal landscape seen from high above. Follow the shoreline, headlands, sea, lakes and forested highland ridges precisely. Preserve all geographic boundaries at regional scale. Use the input as a strict registration guide. Lock the exact oblique aerial camera, scale, angle and crop. Keep geography aligned edge to edge across the entire 3:2 frame. No horizon or sky, no added objects, no labels, lettering, graphic paths, highlighted routes, borders or symbols. Five saturated paper stocks only. Ivory highlights, bold marigold yellow sunlit headlands, emerald teal woods, vivid ultramarine cobalt ocean cut from one sheet, deep ink violet shadows.",
+    "original": "Coral Coast",
+    "name": "Electric Riviera",
+    "colors": "fff5df f5ac28 227c72 3051d1 171741"
+  },
+  {
+    "id": "rideau-paper",
+    "r": "rideau",
+    "s": "paper",
+    "route": "Rideau Canal",
+    "place": "Ottawa, Ontario",
+    "style": "Paper Relief",
+    "prompt": "Restrained porcelain white and cool blue layered paper only. White city blocks, pearl grey streets, pale blue-grey vegetation, dusty blue water, slate blue paper shadows. No other hues. Palette reference, never print colour codes: #fffdfa, #e4e8ea, #b8ced4, #739ab4, #35506a. Photograph of a tactile handmade layered paper sculpture. Strong simplified shapes of heavyweight card. Recessed water. Raised scalloped tiers of vegetation, crisp cut edges, narrow directional cast shadows, tactile paper fibres under soft studio light. Completely replace photographic textures with this medium. Canadian city centre and winding canal. Trace the street grid, urban parks, bridges and every water edge precisely. Keep buildings at the original tiny scale. Use the input as a strict registration guide. Lock the exact oblique aerial camera, scale, angle and crop. Keep geography aligned edge to edge across the entire 3:2 frame. No horizon or sky, no added objects, no labels, lettering, graphic paths, highlighted routes, borders or symbols. Restrained porcelain white and cool blue layered paper only. White city blocks, pearl grey streets, pale blue-grey vegetation, dusty blue water, slate blue paper shadows. No other hues.",
+    "original": "Sage & Peach",
+    "name": "Porcelain",
+    "colors": "fffdfa e4e8ea b8ced4 739ab4 35506a"
+  },
+  {
+    "id": "rideau-architect",
+    "r": "rideau",
+    "s": "architect",
+    "route": "Rideau Canal",
+    "place": "Ottawa, Ontario",
+    "style": "Architectural Illustration",
+    "prompt": "Authentic Prussian blue cyanotype architectural print. Fine white lines and crosshatching on blue paper, pale icy roofs, steel blue vegetation, clear cobalt water, rich navy shadows. Invert the pen marks to white on blue. Exclusively blue and white. Palette reference, never print colour codes: #edf7f4, #b5d6e4, #749dc1, #32689a, #103250. Meticulous architectural field sketch. Razor fine technical pen strokes, precise crosshatching, tiny roof planes where present. exquisitely drawn fine detail. Completely replace photographic textures with this medium. Canadian city centre and winding canal. Trace the street grid, urban parks, bridges and every water edge precisely. Keep buildings at the original tiny scale. Use the input as a strict registration guide. Lock the exact oblique aerial camera, scale, angle and crop. Keep geography aligned edge to edge across the entire 3:2 frame. No horizon or sky, no added objects, no labels, lettering, graphic paths, highlighted routes, borders or symbols. Authentic Prussian blue cyanotype architectural print. Fine white lines and crosshatching on blue paper, pale icy roofs, steel blue vegetation, clear cobalt water, rich navy shadows. Invert the pen marks to white on blue. Exclusively blue and white.",
+    "original": "Field Notes",
+    "name": "Cyanotype",
+    "colors": "edf7f4 b5d6e4 749dc1 32689a 103250"
+  }
+]
